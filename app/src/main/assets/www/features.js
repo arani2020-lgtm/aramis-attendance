@@ -211,16 +211,21 @@ window.__attLogEvent = function (json) {
   for (const l of (d.logs || [])) {
     const day = l.d.slice(0, 10);
     (byDay[l.u] = byDay[l.u] || {});
-    (byDay[l.u][day] = byDay[l.u][day] || []).push(l.d);
+    (byDay[l.u][day] = byDay[l.u][day] || []).push(l.d.slice(11, 16));
   }
   const rows = Object.keys(byDay).sort((a, b) => parseInt(a) - parseInt(b)).map(u => {
-    let total = 0, days = 0;
+    let total = 0, days = 0, inc = 0;
+    const perDay = {};
     for (const day of Object.keys(byDay[u])) {
-      const punches = byDay[u][day].sort();
-      const p = x => { const [h, m, s] = x.slice(11).split(':').map(Number); return h * 3600 + m * 60 + s; };
-      if (punches.length >= 2) { total += (p(punches[punches.length - 1]) - p(punches[0])) / 3600; days++; }
+      const pp = pairPunches(byDay[u][day]);
+      const dayObj = { pairs: pp.pairs, dh: 0 };
+      const h = dayHours(dayObj);
+      total += h;
+      if (h > 0 || pp.incomplete) days++;
+      if (pp.incomplete) inc++;
+      perDay[day] = dayObj;
     }
-    return { u, days, hours: Math.round(total * 100) / 100 };
+    return { u, days, hours: Math.round(total * 100) / 100, inc, perDay };
   });
   const firstDay = (d.logs && d.logs.length) ? d.logs[0].d.slice(0, 10) : null;
   let mk = curMonth();
@@ -236,13 +241,15 @@ function showLogSummary() {
   const L = devLogs;
   openSheet(`
     <h3>ترددهای دستگاه ${esc(L.device || L.sn || '')} <span class="pill">${money(L.rows.length)} نفر</span></h3>
-    <label class="fl">ماه محاسبه</label><input id="lgMonth" value="${L.mk}" inputmode="numeric">
-    <div class="scroll mt"><table><tr><th>کد</th><th>روزهای حضور</th><th>مجموع ساعت</th></tr>
-      ${L.rows.map(r => `<tr><td>${esc(r.u)}</td><td class="num">${money(r.days)}</td><td class="num">${hrs(r.hours)}</td></tr>`).join('')}
+    <label class="fl">ماه محاسبه (شمسی)</label><input id="lgMonth" value="${L.mk}" inputmode="numeric">
+    <div class="scroll mt"><table><tr><th>کد</th><th>روزهای حضور</th><th>رفت‌وبرگشت ناقص</th><th>مجموع ساعت</th></tr>
+      ${L.rows.map(r => `<tr><td>${esc(r.u)}</td><td class="num">${money(r.days)}</td>
+        <td>${r.inc ? `<span class="badge-warn">${money(r.inc)}</span>` : '<span class="badge-ok">—</span>'}</td>
+        <td class="num">${hrs(r.hours)}</td></tr>`).join('')}
     </table></div>
-    <div class="muted mt">ساعت هر روز = آخرین خروج − اولین ورود. فقط ردیف‌های با حداقل ۲ تردد.</div>
+    <div class="muted mt">ترددهای هر روز به‌ترتیب جفت می‌شوند: تردد ۱ = ورود، تردد ۲ = خروج، تردد ۳ = ورودِ رفت‌وبرگشت بعدی... تا چند رفت‌وبرگشت در روز. تردد بی‌جفت «ناقص» ثبت می‌شود و بعداً قابل اصلاح است.</div>
     <div class="mt row">
-      <button class="btn block" onclick="applyDeviceLogs()">✔ ثبت ساعت‌های ماه</button>
+      <button class="btn block" onclick="applyDeviceLogs()">✔ ثبت ترددهای روزانه</button>
       <button class="btn sec block" onclick="closeModal()">انصراف</button>
     </div>`);
 }
@@ -251,14 +258,28 @@ function applyDeviceLogs() {
   const mkRaw = faDig(document.getElementById('lgMonth').value.trim());
   const mk = /^\d{4}-\d{1,2}$/.test(mkRaw) ? `${mkRaw.split('-')[0]}-${String(parseInt(mkRaw.split('-')[1])).padStart(2,'0')}` : L.mk;
   if (!state.hours[mk]) state.hours[mk] = {};
-  let created = 0;
+  let created = 0, skipped = 0;
+  const targetM = parseInt(mk.split('-')[1]);
   for (const r of L.rows) {
     let p = personByCode(r.u);
     if (!p) { p = { id: uid(), code: r.u, name: 'پرسنل ' + r.u, rate: num(state.defaultRate), active: true }; state.personnel.push(p); created++; }
-    state.hours[mk][p.id] = Object.assign(state.hours[mk][p.id] || {}, { excel: r.hours, extra: 0 });
+    const pre = state.punches[mk] && state.punches[mk][p.id] ? state.punches[mk][p.id] : {};
+    const imp = {};
+    let tsum = 0;
+    for (const gday of Object.keys(r.perDay)) {
+      const [gy, gm, gd] = gday.split('-').map(Number);
+      const j = g2j(gy, gm, gd);
+      if (j[1] !== targetM) { skipped++; continue; }
+      const dd = String(j[2]).padStart(2, '0');
+      imp[dd] = r.perDay[gday];
+      tsum += dayHours(r.perDay[gday]);
+    }
+    state.punches[mk] = state.punches[mk] || {};
+    state.punches[mk][p.id] = Object.assign(pre, imp);
+    state.hours[mk][p.id] = Object.assign(state.hours[mk][p.id] || {}, { excel: Math.round(tsum * 100) / 100, extra: 0 });
   }
-  hoursMonth = mk; devLogs = null; save(); closeModal(); goTab('hours');
-  toast('ثبت شد ✔' + (created ? ' ' + money(created) + ' نفر جدید' : ''));
+  hoursMonth = mk; personPid = null; devLogs = null; save(); closeModal(); goTab('hours');
+  toast('ثبت شد ✔' + (created ? ' · ' + money(created) + ' نفر جدید' : '') + (skipped ? ' · ' + money(skipped) + ' روز خارج از ماه نادیده ماند' : ''));
 }
 
 /* ---------- chat tab ---------- */

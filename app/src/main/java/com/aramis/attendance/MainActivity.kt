@@ -255,6 +255,87 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /* ---------- v1.2: PDF از WebView + ارسال/ذخیره ---------- */
+
+        @JavascriptInterface
+        fun makePdf(fileName: String): String {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var result = "ERR:unknown"
+            runOnUiThread {
+                web.postDelayed({
+                    try {
+                        val doc = android.graphics.pdf.PdfDocument()
+                        val w = web.width.coerceAtLeast(1)
+                        val scale = 595.0 / w
+                        val contentH = web.contentHeight.toDouble().coerceAtLeast(1.0)
+                        val pageContentH = 780.0 / scale
+                        val pages = kotlin.math.ceil(contentH / pageContentH).toInt().coerceAtLeast(1)
+                        for (i in 0 until pages) {
+                            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
+                            val c = page.canvas
+                            c.scale(scale.toFloat(), scale.toFloat())
+                            c.translate(0f, (-i * pageContentH).toFloat())
+                            web.draw(c)
+                            doc.finishPage(page)
+                        }
+                        val safe = fileName.replace(Regex("[^A-Za-z0-9._\\-\\u0600-\\u06FF]"), "_")
+                        val f = File(cacheDir, safe)
+                        FileOutputStream(f).use { doc.writeTo(it) }
+                        doc.close()
+                        result = f.absolutePath
+                    } catch (e: Exception) {
+                        result = "ERR:${e.message}"
+                    } finally {
+                        latch.countDown()
+                    }
+                }, 150L)
+            }
+            latch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            return result
+        }
+
+        @JavascriptInterface
+        fun shareFile(path: String, mime: String) {
+            try {
+                val f = File(path)
+                if (!f.exists()) { toast("فایل PDF پیدا نشد"); return }
+                val uri = FileProvider.getUriForFile(this@MainActivity, "com.aramis.attendance.fileprovider", f)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, f.name)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runOnUiThread { startActivity(Intent.createChooser(intent, "ارسال گزارش")) }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "خطا در ارسال: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
+
+        @JavascriptInterface
+        fun exportToDownloads(path: String, fileName: String): String {
+            return try {
+                val bytes = File(path).readBytes()
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = android.content.ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return "خطا در ساخت فایل"
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    "ذخیره شد در Downloads/$fileName"
+                } else {
+                    val dir = getExternalFilesDir("Download") ?: filesDir
+                    val f = File(dir, fileName)
+                    FileOutputStream(f).use { it.write(bytes) }
+                    "ذخیره شد: ${f.absolutePath}"
+                }
+            } catch (e: Exception) {
+                "خطا: ${e.message}"
+            }
+        }
+
         /* ---------- device discovery & attendance fetch ---------- */
 
         @JavascriptInterface

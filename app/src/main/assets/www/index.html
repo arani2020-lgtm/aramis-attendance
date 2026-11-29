@@ -97,6 +97,43 @@
     animation:blink 1s ease-in-out infinite}
   @keyframes blink{50%{opacity:.25}}
   .device-card:active{transform:scale(.985)}
+  /* --- v1.2: monthly punch list + day editor --- */
+  .plrow{display:flex;align-items:center;gap:.5rem;padding:.55rem .2rem;border-bottom:1px solid #232E48;cursor:pointer}
+  .plrow:active{background:rgba(124,92,252,.06)}
+  .plrow .nm{flex:1;min-width:0}
+  .plrow .nm b{display:block;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plrow .nm span{font-size:.68rem;color:var(--mut)}
+  .plrow .tot{text-align:left;direction:ltr;font-variant-numeric:tabular-nums;font-weight:800;flex-shrink:0}
+  .plrow .tot small{font-weight:400;font-size:.62rem;color:var(--mut);display:block}
+  .dayrow{border:1px solid var(--line);border-radius:11px;padding:.5rem .6rem;margin-bottom:.45rem;background:var(--card2)}
+  .dayrow.incomplete{border-color:#7F1D1D;background:rgba(239,68,68,.07)}
+  .dayrow .dhead{display:flex;align-items:center;gap:.45rem;margin-bottom:.3rem}
+  .dayrow .dnum{font-weight:800;font-size:.8rem;flex-shrink:0}
+  .dayrow .dwd{font-size:.68rem;color:var(--mut);flex:1}
+  .pairline{display:flex;align-items:center;gap:.3rem;margin:.25rem 0;flex-wrap:wrap}
+  .pairline input[type=time]{background:#131B2C;border:1px solid var(--line);color:var(--txt);border-radius:8px;
+    padding:.28rem .35rem;font-family:inherit;font-size:.8rem;width:5.6rem;direction:ltr;text-align:center}
+  .pairline input.miss{border-color:var(--bad);background:rgba(239,68,68,.12)}
+  .pairline .arrow{color:var(--mut);font-size:.75rem}
+  .pairline .dh{flex:1;min-width:5.5rem}
+  .pairline .dh input{width:100%;padding:.28rem .45rem;font-size:.8rem}
+  .badge-warn{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.62rem;
+    color:#FCA5A5;border:1px solid #7F1D1D;background:rgba(239,68,68,.12)}
+  .badge-ok{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.62rem;
+    color:#86EFAC;border:1px solid #14532D;background:rgba(34,197,94,.12)}
+  .delbtn{background:none;border:0;color:#FCA5A5;font-size:.85rem;cursor:pointer;padding:.15rem .3rem}
+  .ptitle{font-size:13pt;font-weight:800;text-align:center;margin:0 0 2pt}
+  .psub{font-size:9pt;text-align:center;margin-bottom:6pt}
+  .pfoot{margin-top:8pt;font-size:8pt;text-align:center}
+  /* --- v1.2: pdf render mode (WebView→PDF via Android bridge) --- */
+  body.pdfmode{background:#fff !important}
+  body.pdfmode header,body.pdfmode nav,body.pdfmode #view,body.pdfmode #modal{display:none !important}
+  body.pdfmode #printArea{display:block !important;background:#fff;padding:0;margin:0}
+  body.pdfmode #printArea *{color:#000 !important;border-color:#999 !important}
+  body.pdfmode #printArea .ptitle{font-size:18px}
+  body.pdfmode #printArea .psub,body.pdfmode #printArea .pfoot{font-size:11px}
+  body.pdfmode #printArea table{width:100%;border-collapse:collapse;font-size:11px}
+  body.pdfmode #printArea th,body.pdfmode #printArea td{border:1px solid #888;padding:3px 4px;font-size:11px;text-align:right}
   .chat-scroll{max-height:44vh;overflow-y:auto;display:flex;flex-direction:column;gap:.45rem}
   .bubble{max-width:82%;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:.5rem .7rem;align-self:flex-start;cursor:pointer}
   .bubble.mine{align-self:flex-end;background:linear-gradient(135deg,#3B2E86,#4C1D95);border-color:#5B3FC4}
