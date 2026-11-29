@@ -222,8 +222,13 @@ window.__attLogEvent = function (json) {
     }
     return { u, days, hours: Math.round(total * 100) / 100 };
   });
-  const firstDay = (d.logs && d.logs.length) ? d.logs[0].d.slice(0, 7).replace('-', '-') : '';
-  const mk = /^\d{4}-\d{2}$/.test(firstDay) ? firstDay : curMonth();
+  const firstDay = (d.logs && d.logs.length) ? d.logs[0].d.slice(0, 10) : null;
+  let mk = curMonth();
+  if (firstDay && /^\d{4}-\d{2}-\d{2}$/.test(firstDay)) {
+    const [gy, gm, gd] = firstDay.split('-').map(Number);
+    const j = g2j(gy, gm, gd);
+    mk = `${j[0]}-${String(j[1]).padStart(2,'0')}`;
+  }
   devLogs = { rows, mk, device: d.device || '', sn: d.sn || '' };
   showLogSummary();
 };
