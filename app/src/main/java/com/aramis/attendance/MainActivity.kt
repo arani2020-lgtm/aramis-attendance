@@ -1,7 +1,12 @@
 package com.aramis.attendance
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,7 +22,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.aramis.net.discovery.DeviceScanner
+import com.aramis.net.zk.Zk
+import com.aramis.net.zk.ZkClient
+import com.aramis.sec.chat.ChatManager
+import com.aramis.sec.chat.MiniJson
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -27,6 +38,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private lateinit var chat: ChatManager
+    private var btReceiver: BroadcastReceiver? = null
+    private val btFound = LinkedHashSet<String>()
+
+    private fun js(script: String) { runOnUiThread { web.evaluateJavascript(script, null) } }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +61,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         web.addJavascriptInterface(Bridge(), "Aramis")
+
+        chat = ChatManager { evt -> js("window.__chatEvent && window.__chatEvent(${jsonStr(evt)})") }
+        btReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == BluetoothDevice.ACTION_FOUND) {
+                    val d: BluetoothDevice? = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    if (d != null && d.name != null) {
+                        val line = "${d.name}|${d.address}"
+                        if (btFound.add(line)) {
+                            js("window.__btEvent && window.__btEvent(${jsonStr(line)})")
+                        }
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, btReceiver!!, IntentFilter(BluetoothDevice.ACTION_FOUND),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
 
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -221,5 +254,105 @@ class MainActivity : AppCompatActivity() {
                 pm.print("aramis-report", web.createPrintDocumentAdapter("aramis-report"), null)
             }
         }
+
+        /* ---------- device discovery & attendance fetch ---------- */
+
+        @JavascriptInterface
+        fun scanDevices() {
+            Thread {
+                js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf("phase" to "udp", "status" to "start")))})")
+                val udp = DeviceScanner.udpSweep()
+                udp.forEach { f ->
+                    js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf(
+                        "phase" to "found", "via" to f.via, "ip" to f.device.ip, "port" to f.device.port.toString(),
+                        "sn" to f.device.sn, "name" to f.device.name, "mac" to f.device.mac)))})")
+                }
+                js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf("phase" to "tcp", "status" to "start")))})")
+                val tcp = DeviceScanner.tcpSweep { done ->
+                    js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf(
+                        "phase" to "progress", "done" to done.toString())))})")
+                }
+                val all = LinkedHashMap<String, DeviceScanner.Found>()
+                udp.forEach { all[it.device.ip] = it }
+                tcp.forEach { all.putIfAbsent(it.device.ip, it) }
+                all.values.forEach { f ->
+                    js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf(
+                        "phase" to "found", "via" to f.via, "ip" to f.device.ip, "port" to f.device.port.toString(),
+                        "sn" to f.device.sn, "name" to f.device.name, "mac" to f.device.mac)))})")
+                }
+                js("window.__scanEvent && window.__scanEvent(${jsonStr(MiniJson.encode(mapOf(
+                    "phase" to "done", "count" to all.size.toString())))})")
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun fetchAttLog(ip: String, port: Int) {
+            Thread {
+                try {
+                    val (logs, opts) = ZkClient.fetchOnce(ip, port)
+                    val sb = StringBuilder("{\"ok\":true,\"sn\":\"")
+                    sb.append((opts["~SerialNumber"] ?: "").replace("\"", ""))
+                    sb.append("\",\"device\":\"").append((opts["~DeviceName"] ?: "").replace("\"", ""))
+                    sb.append("\",\"logs\":[")
+                    logs.forEachIndexed { i, l ->
+                        if (i > 0) sb.append(',')
+                        val t = Zk.epochTime(l.seconds)
+                        sb.append("{\"u\":\"").append(l.userId.replace("\"", ""))
+                        sb.append("\",\"d\":\"%04d-%02d-%02d %02d:%02d:%02d\"}".format(t[0], t[1], t[2], t[3], t[4], t[5]))
+                    }
+                    sb.append("]}")
+                    js("window.__attLogEvent && window.__attLogEvent(${jsonStr(sb.toString())})")
+                } catch (e: Exception) {
+                    js("window.__attLogEvent && window.__attLogEvent(${jsonStr(MiniJson.encode(mapOf("ok" to "false", "error" to (e.message ?: "خطا"))))})")
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun btScan(): Boolean {
+            val ad = BluetoothAdapter.getDefaultAdapter() ?: return false
+            return try { ad.startDiscovery() } catch (_: SecurityException) { false }
+        }
+
+        /* ---------- ephemeral chat ---------- */
+
+        @JavascriptInterface
+        fun chatStart(name: String): String {
+            return try { chat.startHost(name) } catch (e: Exception) { "ERR:${e.message}" }
+        }
+
+        @JavascriptInterface
+        fun chatNewCode(): String {
+            return try { chat.newCode() } catch (e: Exception) { "ERR:${e.message}" }
+        }
+
+        @JavascriptInterface
+        fun chatJoin(code: String, ip: String, name: String): Boolean {
+            // async: connection state arrives via __chatEvent("state:…")
+            Thread { chat.join(code, ip, 45455, name) }.start()
+            return true
+        }
+
+        @JavascriptInterface
+        fun chatSendText(txt: String) { try { chat.sendText(txt) } catch (_: Exception) {} }
+
+        @JavascriptInterface
+        fun chatSendFile(name: String, mime: String, b64: String) {
+            try {
+                Thread { chat.sendFile(name, mime, Base64.decode(b64, Base64.NO_WRAP)) }.start()
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun chatDelete(id: String) { try { chat.deleteBothSides(id) } catch (_: Exception) {} }
+
+        @JavascriptInterface
+        fun chatPin(id: String, on: Boolean) { try { chat.pin(id, on) } catch (_: Exception) {} }
+
+        @JavascriptInterface
+        fun chatClose() { try { chat.close() } catch (_: Exception) {} }
+
+        @JavascriptInterface
+        fun chatInfo(): String = MiniJson.encode(chat.info())
     }
 }
