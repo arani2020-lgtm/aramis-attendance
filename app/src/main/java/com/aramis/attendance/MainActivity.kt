@@ -1,0 +1,225 @@
+package com.aramis.attendance
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.JsResult
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var web: WebView
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web)
+
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            databaseEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+
+        web.addJavascriptInterface(Bridge(), "Aramis")
+
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/json",
+                        "application/octet-stream",
+                        "text/plain"
+                    ))
+                }
+                startActivityForResult(Intent.createChooser(intent, "انتخاب فایل"), 101)
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                return super.onJsConfirm(view, url, message, result)
+            }
+        }
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                return if (url.startsWith("http://") || url.startsWith("https://")) {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    true
+                } else false
+            }
+        }
+
+        web.loadUrl("file:///android_asset/www/index.html")
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101) {
+            val cb = fileCallback
+            fileCallback = null
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            if (cb == null) return
+            if (uri == null) { cb.onReceiveValue(null); return }
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val name = queryName(uri) ?: "file"
+                val js = "window.__onFilePicked(${jsonStr(name)}, ${jsonStr(b64)})"
+                runOnUiThread { web.evaluateJavascript(js, null) }
+                cb.onReceiveValue(arrayOf(uri))
+            } catch (e: Exception) {
+                cb.onReceiveValue(null)
+                Toast.makeText(this, "خطا در خواندن فایل: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun queryName(uri: Uri): String? {
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) return c.getString(idx)
+        }
+        return uri.lastPathSegment
+    }
+
+    private fun jsonStr(s: String): String {
+        val sb = StringBuilder("\"")
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c < ' ') sb.append("\\u%04x".format(c.code)) else sb.append(c)
+            }
+        }
+        return sb.append("\"").toString()
+    }
+
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun getVersion(): String {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+            return "${pi.versionName}|$code"
+        }
+
+        @JavascriptInterface
+        fun httpGet(url: String): String {
+            return try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 20000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
+                "{\"error\":\"${e.message?.replace("\"", "'")}\"}"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, base64: String): String {
+            val bytes = Base64.decode(base64, Base64.NO_WRAP)
+            return try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = android.content.ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return "خطا در ساخت فایل"
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    "ذخیره شد در Downloads/$name"
+                } else {
+                    val dir = getExternalFilesDir("Download") ?: filesDir
+                    val f = File(dir, name)
+                    FileOutputStream(f).use { it.write(bytes) }
+                    "ذخیره شد: ${f.absolutePath}"
+                }
+            } catch (e: Exception) {
+                "خطا: ${e.message}"
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstall(url: String, label: String) {
+            Toast.makeText(this@MainActivity, "دانلود به‌روزرسانی $label...", Toast.LENGTH_SHORT).show()
+            Thread {
+                try {
+                    val f = File(cacheDir, "aramis-update.apk")
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 20000
+                    conn.readTimeout = 60000
+                    conn.inputStream.use { input -> FileOutputStream(f).use { input.copyTo(it) } }
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "نصب نسخهٔ $label", Toast.LENGTH_SHORT).show()
+                        val uri: Uri = FileProvider.getUriForFile(
+                            this@MainActivity, "com.aramis.attendance.fileprovider", f)
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        }
+                        startActivity(intent)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "خطا در دانلود: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun toast(msg: String) {
+            runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
+        }
+
+        @JavascriptInterface
+        fun printPage() {
+            runOnUiThread {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
+                pm.print("aramis-report", web.createPrintDocumentAdapter("aramis-report"), null)
+            }
+        }
+    }
+}
