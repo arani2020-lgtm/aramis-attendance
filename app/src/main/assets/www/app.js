@@ -1,7 +1,7 @@
 'use strict';
 /* حضور غیاب آرامیس — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -90,16 +90,36 @@ function hoursRec(m, pid) { return (state.hours[m] && state.hours[m][pid]) || {}
 /* ---------- v1.2: punches (رفت‌وبرگشت‌های روزانه) ---------- */
 const MAX_PAIRS = 4; // حداکثر رفت‌وبرگشت در روز
 const t2min = t => {
-  const m = faDig(String(t || '')).trim().match(/^(\d{1,2})[:.\-](\d{1,2})$/);
+  // پشتیبانی: HH:MM / HH:MM:SS / ارقام فارسی / پسوند صبح‌وعصر (ص/ب/AM/PM/ق.ظ/ب.ظ)
+  let s = faDig(String(t || '')).trim().toUpperCase();
+  if (!s) return null;
+  let pm = false, am = false;
+  if (/(PM|ب\.?ظ|عصر)/.test(s)) { pm = true; s = s.replace(/(PM|ب\.?ظ|عصر)/g, '').trim(); }
+  else if (/(AM|ص\.?ظ|صبح)/.test(s)) { am = true; s = s.replace(/(AM|ص\.?ظ|صبح)/g, '').trim(); }
+  const m = s.match(/^(\d{1,2})[:.](\d{1,2})(?::(\d{1,2}))?$/);
   if (!m) return null;
-  const h = +m[1], mm = +m[2];
+  let h = +m[1], mm = +m[2];
   if (h > 23 || mm > 59) return null;
+  if (pm && h < 12) h += 12;
+  if (am && h === 12) h = 0;
   return h * 60 + mm;
 };
 const min2t = x => `${String(Math.floor(x / 60)).padStart(2,'0')}:${String(Math.round(x % 60)).padStart(2,'0')}`;
+// استخراج همهٔ ترددهای داخل یک سلول — حتی چسبیده مثل "17:2022:22" یا چندخطی
+function timesInCell(v) {
+  const s = faDig(String(v ?? ''));
+  const out = [];
+  const re = /(\d{1,2})[:.](\d{2})(?::(\d{2}))?/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const h = +m[1], mm = +m[2];
+    if (h <= 23 && mm <= 59) out.push(`${String(h).padStart(2,'0')}:${m[2]}`);
+  }
+  return out;
+}
 function pairPunches(times) {
-  // ترددهای مرتب‌شدهٔ یک روز → جفت‌های (ورود، خروج)؛ تردد بی‌جفت به‌صورت ورودِ بدون خروج (ناقص) می‌ماند
-  const ts = (times || []).map(t2min).filter(v => v !== null).sort((a, b) => a - b);
+  // ترددها به ترتیب ورود → جفت‌های (ورود، خروج)؛ تردد بی‌جفت به‌صورت ورودِ بدون خروج (ناقص) می‌ماند
+  const ts = (times || []).map(t2min).filter(v => v !== null);
   const pairs = [];
   for (let i = 0; i + 1 < ts.length; i += 2) pairs.push({ i: min2t(ts[i]), o: min2t(ts[i + 1]) });
   let incomplete = 0;
@@ -151,7 +171,8 @@ function effHours(m, pid) {
   const h = hoursRec(m, pid);
   const man = num(h.manual);
   if (man > 0) return man;
-  if (punchesOf(m, pid)) return monthPunchTotals(m, pid).total;
+  const rec = punchesOf(m, pid);
+  if (rec && Object.keys(rec).length) return monthPunchTotals(m, pid).total;
   return num(h.excel) || 0;
 }
 function extraHrs(m, pid) { return num(hoursRec(m, pid).extra); }
@@ -304,6 +325,7 @@ function renderHours(v) {
   personPid = null;
   renderMonthList(v);
 }
+let plFilter = '';
 function renderMonthList(v) {
   const m = hoursMonth;
   const staff = activeStaff();
@@ -312,7 +334,10 @@ function renderMonthList(v) {
     return { p, t, excel: num(hoursRec(m, p.id).excel), manual: num(hoursRec(m, p.id).manual) };
   });
   const withData = rows.filter(r => punchesOf(m, r.p.id) || r.excel > 0 || r.manual > 0);
-  const shown = withData.length ? withData : rows;
+  const base = withData.length ? withData : rows;
+  const shown = plFilter
+    ? base.filter(r => String(r.p.name).includes(plFilter) || String(r.p.code).includes(faDig(plFilter)))
+    : base;
   const totH = rows.reduce((s, r) => s + effHours(m, r.p.id), 0);
   const totInc = rows.reduce((s, r) => s + r.t.incomplete, 0);
   const totDays = rows.reduce((s, r) => s + r.t.days, 0);
@@ -325,7 +350,7 @@ function renderMonthList(v) {
       <button class="btn sm sec" onclick="hmShift(1)">›</button>
     </h3>
     <div class="stats">
-      <div class="stat"><div class="l">جمع ساعت کاری ماه</div><div class="v">${hrs(totH)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
+      <div class="stat accent"><div class="l">جمع ساعت کاری ماه</div><div class="v">${hrs(totH)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
       <div class="stat"><div class="l">پرسنل با ثبت</div><div class="v">${money(withData.length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
       <div class="stat"><div class="l">مجموع روزهای حضور</div><div class="v">${money(totDays)} <span style="font-size:.7rem;color:var(--mut)">روز</span></div></div>
       <div class="stat"><div class="l">رفت‌وبرگشت‌های ناقص</div><div class="v" style="color:${totInc ? 'var(--warn)' : 'var(--ok)'}">${money(totInc)} <span style="font-size:.7rem;color:var(--mut)">روز</span></div></div>
@@ -335,15 +360,16 @@ function renderMonthList(v) {
       <button class="btn sec block" onclick="printMonthList()">🖨 چاپ</button>
       <button class="btn sec block" onclick="pdfMonthList(true)">📤 PDF</button>
     </div>
-    <div class="muted mt" style="text-align:center">${money(totTrips)} رفت‌وبرگشت ثبت‌شده در این ماه</div>
+    <div class="muted mt" style="text-align:center">${money(totTrips)} رفت‌وبرگشت ثبت‌شده در این ماه — روی هر نفر بزن تا کارتکس ترددش باز شود</div>
   </div>
-  ${shown.length === 0 ? `<div class="card"><div class="empty">هیچ پرسنلی ثبت نشده.<br>فایل اکسل گزارش تردد را وارد کن یا از تب «پرسنل» اضافه کن.</div></div>` : `
+  ${base.length === 0 ? `<div class="card"><div class="empty">هیچ پرسنلی ثبت نشده.<br>فایل اکسل گزارش تردد را وارد کن یا از تب «پرسنل» اضافه کن.</div></div>` : `
   <div class="card">
-    <h3>لیست ماهانهٔ پرسنل <span class="pill">برای مشاهده و ویرایش بزن</span></h3>
-    ${shown.map(r => {
+    <h3>لیست ماهانهٔ پرسنل <span class="pill">${money(base.length)} نفر</span></h3>
+    ${base.length > 6 ? `<input class="search-in" placeholder="🔍 جست‌وجوی نام یا کد..." value="${esc(plFilter)}" oninput="plFilter=this.value;render()">` : ''}
+    ${shown.length === 0 ? `<div class="empty">کسی با این نام/کد پیدا نشد.</div>` : shown.map(r => {
       const eff = effHours(m, r.p.id);
       return `<div class="plrow" onclick="openPerson('${r.p.id}')">
-        <div class="nm"><b>${esc(r.p.name)}</b><span>کد ${esc(r.p.code)}</span></div>
+        <div class="nm"><b>${esc(r.p.name)}</b><span>کد ${esc(r.p.code)} · ${money(r.t.trips)} رفت‌وبرگشت</span></div>
         ${r.t.incomplete ? `<span class="badge-warn">${money(r.t.incomplete)} ناقص</span>` : ''}
         <div class="tot">${hrs(eff)}<small>ساعت · ${money(r.t.days)} روز</small></div>
         <span style="color:var(--mut)">‹</span>
@@ -354,6 +380,7 @@ function renderMonthList(v) {
 }
 function openPerson(pid) { personPid = pid; render(); }
 function backToMonthList() { personPid = null; render(); }
+const ISS_TXT = { noout: 'خروج ثبت نشده', noin: 'ورود ثبت نشده', badtime: 'ساعت نامعتبر', zero: 'خروج قبل از ورود' };
 function renderPersonMonth(v, pid) {
   const m = hoursMonth;
   const p = personById(pid);
@@ -363,31 +390,7 @@ function renderPersonMonth(v, pid) {
   const [jy, jm] = m.split('-').map(Number);
   const dlen = jLen(jy, jm);
   const dds = Object.keys(rec).sort();
-  const dayBlocks = dds.map(dd => {
-    const d = parseInt(dd);
-    const day = rec[dd];
-    const iss = dayIssues(day);
-    const realIss = iss.filter(x => x.type !== 'empty');
-    const issTxt = { noout: 'خروج ثبت نشده', noin: 'ورود ثبت نشده', badtime: 'ساعت نامعتبر', zero: 'خروج قبل از ورود' };
-    const h = dayHours(day);
-    return `<div class="dayrow ${realIss.length ? 'incomplete' : ''}">
-      <div class="dhead">
-        <span class="dnum">${d} ${JMONTHS[jm - 1]}</span>
-        <span class="dwd">${jWeekday(`${jy}-${String(jm).padStart(2,'0')}-${String(d).padStart(2,'0')}`)}</span>
-        ${realIss.length ? `<span class="badge-warn">ناقص — ${realIss.map(x => issTxt[x.type]).join(' · ')}</span>`
-          : `<span class="badge-ok">${hrs(h)} ساعت</span>`}
-      </div>
-      ${(day.pairs || []).map((pr, idx) => pairLine(pid, dd, idx, pr, realIss)).join('')}
-      <div class="pairline">
-        <span class="muted" style="font-size:.7rem;flex-shrink:0">ساعت بدون تردد:</span>
-        <div class="dh"><input inputmode="decimal" value="${faDig(String(day.dh ?? ''))}" onchange="setDh('${pid}','${dd}',this.value)" placeholder="مثلاً ۸"></div>
-      </div>
-      <div class="row" style="margin-top:.3rem">
-        ${(day.pairs || []).length < MAX_PAIRS ? `<button class="btn sm sec block" onclick="addPair('${pid}','${dd}')">➕ رفت‌وبرگشت</button>` : ''}
-        <button class="btn sm bad" onclick="delDay('${pid}','${dd}')">🗑 حذف روز</button>
-      </div>
-    </div>`;
-  }).join('');
+  const dayRows = dds.map(dd => cardexRow(pid, dd, rec[dd], jy, jm)).join('');
   const missingDays = [];
   for (let d = 1; d <= dlen; d++) { const dd = String(d).padStart(2, '0'); if (!rec[dd]) missingDays.push(dd); }
   v.innerHTML = `
@@ -397,10 +400,10 @@ function renderPersonMonth(v, pid) {
       <b style="flex:1;text-align:center">${esc(p.name)} — ${mkTitle(m)}</b>
     </div>
     <div class="stats mt">
-      <div class="stat"><div class="l">جمع ساعت کاری</div><div class="v">${hrs(T.total)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
-      <div class="stat"><div class="l">روزهای حضور</div><div class="v">${money(T.days)} <span style="font-size:.7rem;color:var(--mut)">روز</span></div></div>
-      <div class="stat"><div class="l">رفت‌وبرگشت‌ها</div><div class="v">${money(T.trips)}</div></div>
-      <div class="stat"><div class="l">روزهای ناقص</div><div class="v" style="color:${T.incomplete ? 'var(--warn)' : 'var(--ok)'}">${money(T.incomplete)}</div></div>
+      <div class="stat accent"><div class="l">جمع ساعت کاری</div><div class="v" id="liveTotal">${hrs(T.total)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
+      <div class="stat"><div class="l">روزهای حضور</div><div class="v" id="liveDays">${money(T.days)}</div></div>
+      <div class="stat"><div class="l">رفت‌وبرگشت‌ها</div><div class="v" id="liveTrips">${money(T.trips)}</div></div>
+      <div class="stat"><div class="l">روزهای ناقص</div><div class="v" id="liveInc" style="color:${T.incomplete ? 'var(--warn)' : 'var(--ok)'}">${money(T.incomplete)}</div></div>
     </div>
     <div class="mt row">
       <button class="btn sec block" onclick="printPersonMonth()">🖨 چاپ این فرد</button>
@@ -408,13 +411,16 @@ function renderPersonMonth(v, pid) {
     </div>
   </div>
   <div class="card">
-    <h3>ترددهای روزانه <span class="pill">تا ${money(MAX_PAIRS)} رفت‌وبرگشت در روز</span></h3>
-    ${dayBlocks || `<div class="empty">هنوز ترددی برای این ماه ثبت نشده.<br>از اکسل وارد کن یا روزی را اضافه کن.</div>`}
+    <h3>کارتکس تردد ${mkTitle(m)} <span class="pill">تا ${money(MAX_PAIRS)} رفت‌وبرگشت در روز</span></h3>
+    ${dayRows ? `<div class="scroll cardex-wrap"><table class="cardex">
+      <thead><tr><th>روز</th><th style="min-width:9rem">ترددها (ورود ← خروج)</th><th>جمع روز</th><th>وضعیت</th></tr></thead>
+      <tbody id="cardexBody">${dayRows}</tbody>
+    </table></div>` : `<div class="empty">هنوز ترددی برای این ماه ثبت نشده.<br>از اکسل وارد کن یا روزی را اضافه کن.</div>`}
     ${missingDays.length ? `<div class="row mt">
       <select id="addDaySel">${missingDays.map(dd => `<option value="${dd}">روز ${parseInt(dd)} ${JMONTHS[jm - 1]}</option>`).join('')}</select>
       <button class="btn block" onclick="addDay('${pid}')">➕ افزودن روز</button>
     </div>` : ''}
-    <div class="muted mt">روی ساعت‌ها بزن تا ورود/خروج را ویرایش کنی؛ روزهایی که ورود یا خروج‌شان جا افتاده با قرمز مشخص می‌شوند.</div>
+    <div class="muted mt">با تغییر هر ساعت، «جمع روز» و «جمع ساعت کاری» همان لحظه به‌روز می‌شود؛ روزهای ناقص قرمزاند.</div>
   </div>
   <div class="card">
     <h3>ساعت ماه برای حقوق</h3>
@@ -427,16 +433,77 @@ function renderPersonMonth(v, pid) {
     <div class="muted mt">ساعت مؤثر در حقوق: <b class="num">${hrs(effHours(m, pid))}</b> × نرخ ساعتی <span class="num">${money(num(p.rate))}</span> تومان</div>
   </div>`;
 }
-function pairLine(pid, dd, idx, pr, realIss) {
-  const missO = realIss.some(x => x.type === 'noout' && x.idx === idx);
-  const missI = realIss.some(x => x.type === 'noin' && x.idx === idx);
-  const badT = realIss.some(x => (x.type === 'badtime' || x.type === 'zero') && x.idx === idx);
-  return `<div class="pairline">
-    <input type="time" value="${esc(pr.i || '')}" class="${missI || badT ? 'miss' : ''}" onchange="setPair('${pid}','${dd}',${idx},'i',this.value)" title="ورود">
-    <span class="arrow">←</span>
-    <input type="time" value="${esc(pr.o || '')}" class="${missO || badT ? 'miss' : ''}" onchange="setPair('${pid}','${dd}',${idx},'o',this.value)" title="خروج">
-    <button class="delbtn" onclick="delPair('${pid}','${dd}',${idx})" title="حذف">✕</button>
-  </div>`;
+function cardexRow(pid, dd, day, jy, jm) {
+  const d = parseInt(dd);
+  const iss = dayIssues(day).filter(x => x.type !== 'empty');
+  const h = dayHours(day);
+  const dateStr = `${jy}-${String(jm).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const pairsHtml = (day.pairs && day.pairs.length ? day.pairs : [{ i: '', o: '' }]).map((pr, idx) => `
+    <div class="pairline">
+      <input type="time" value="${esc(pr.i || '')}" class="${iss.some(x => x.type === 'noin' && x.idx === idx) ? 'miss' : ''}" oninput="setPairLive('${pid}','${dd}',${idx},'i',this.value)" title="ورود">
+      <span class="arrow">←</span>
+      <input type="time" value="${esc(pr.o || '')}" class="${iss.some(x => (x.type === 'noout' || x.type === 'badtime' || x.type === 'zero') && x.idx === idx) ? 'miss' : ''}" oninput="setPairLive('${pid}','${dd}',${idx},'o',this.value)" title="خروج">
+      <button class="delbtn" onclick="delPair('${pid}','${dd}',${idx})" title="حذف">✕</button>
+    </div>`).join('');
+  return `<tr class="${iss.length ? 'inc' : ''}" id="cr-${dd}">
+    <td class="cday">${d}<small>${JMONTHS[jm - 1]}</small><small class="muted">${jWeekday(dateStr)}</small></td>
+    <td class="cpairs">
+      ${pairsHtml}
+      ${(day.pairs || []).length < MAX_PAIRS ? `<button class="btn sm sec" onclick="addPair('${pid}','${dd}')">➕ رفت‌وبرگشت</button>` : ''}
+      <div class="pairline"><span class="muted" style="font-size:.68rem">بدون تردد:</span>
+        <input class="dh-in" inputmode="decimal" value="${faDig(String(day.dh ?? ''))}" oninput="setDhLive('${pid}','${dd}',this.value)" placeholder="۸"></div>
+    </td>
+    <td class="chrs" id="crh-${dd}">${hrs(h)}</td>
+    <td class="cst" id="crs-${dd}">${iss.length ? `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` : `<span class="badge-ok">✔ کامل</span>`}</td>
+  </tr>`;
+}
+/* جمع زنده: بدون رندر مجدد — فقط به‌روزرسانی هدفمند سلول‌ها */
+function liveRefresh(pid, dd) {
+  const m = hoursMonth;
+  const rec = punchesOf(m, pid) || {};
+  const day = rec[dd] || { pairs: [], dh: 0 };
+  const iss = dayIssues(day).filter(x => x.type !== 'empty');
+  const hEl = document.getElementById('crh-' + dd);
+  const sEl = document.getElementById('crs-' + dd);
+  if (hEl) hEl.textContent = hrs(dayHours(day));
+  if (sEl) sEl.innerHTML = iss.length ? `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` : `<span class="badge-ok">✔ کامل</span>`;
+  const tr = document.getElementById('cr-' + dd);
+  if (tr) tr.classList.toggle('inc', iss.length > 0);
+  liveRefreshInputs(pid, dd, iss);
+  const T = monthPunchTotals(m, pid);
+  const tEl = document.getElementById('liveTotal');
+  if (tEl) tEl.innerHTML = `${hrs(T.total)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span>`;
+  const dEl = document.getElementById('liveDays'); if (dEl) dEl.textContent = money(T.days);
+  const trEl = document.getElementById('liveTrips'); if (trEl) trEl.textContent = money(T.trips);
+  const iEl = document.getElementById('liveInc');
+  if (iEl) { iEl.textContent = money(T.incomplete); iEl.style.color = T.incomplete ? 'var(--warn)' : 'var(--ok)'; }
+}
+function liveRefreshInputs(pid, dd, iss) {
+  const tr = document.getElementById('cr-' + dd);
+  if (!tr) return;
+  const lines = tr.querySelectorAll('.pairline');
+  const rec = punchesOf(hoursMonth, pid) || {};
+  const day = rec[dd] || { pairs: [] };
+  const timeInputs = [];
+  lines.forEach(l => l.querySelectorAll('input[type=time]').forEach(i => timeInputs.push(i)));
+  timeInputs.forEach((inp, idx) => {
+    const pairIdx = Math.floor(idx / 2);
+    const isOut = idx % 2 === 1;
+    const bad = iss.some(x => x.idx === pairIdx && (isOut ? (x.type === 'noout' || x.type === 'badtime' || x.type === 'zero') : x.type === 'noin'));
+    inp.classList.toggle('miss', bad);
+  });
+}
+function setPairLive(pid, dd, idx, field, val) {
+  const rec = punchesOf(hoursMonth, pid); if (!rec || !rec[dd] || !rec[dd].pairs[idx]) return;
+  const v = faDig(String(val || '')).trim();
+  rec[dd].pairs[idx][field] = (v && t2min(v) !== null) ? v : '';
+  save(); liveRefresh(pid, dd);
+}
+function setDhLive(pid, dd, val) {
+  const rec = ensurePunchRec(hoursMonth, pid);
+  const day = rec[dd] || (rec[dd] = { pairs: [], dh: 0 });
+  day.dh = num(val) > 0 ? num(val) : 0;
+  save(); liveRefresh(pid, dd);
 }
 function addPair(pid, dd) {
   const rec = ensurePunchRec(hoursMonth, pid);
@@ -448,19 +515,6 @@ function addPair(pid, dd) {
 function delPair(pid, dd, idx) {
   const rec = punchesOf(hoursMonth, pid); if (!rec || !rec[dd]) return;
   rec[dd].pairs.splice(idx, 1);
-  save(); render();
-}
-function setPair(pid, dd, idx, field, val) {
-  const rec = punchesOf(hoursMonth, pid); if (!rec || !rec[dd] || !rec[dd].pairs[idx]) return;
-  const v = faDig(String(val || '')).trim();
-  rec[dd].pairs[idx][field] = (v && t2min(v) !== null) ? v : '';
-  save(); render();
-}
-function setDh(pid, dd, val) {
-  const rec = ensurePunchRec(hoursMonth, pid);
-  const day = rec[dd] || (rec[dd] = { pairs: [], dh: 0 });
-  day.dh = num(val) > 0 ? num(val) : 0;
-  if (!day.pairs.length && !day.dh) delete rec[dd];
   save(); render();
 }
 function addDay(pid) {
@@ -534,65 +588,178 @@ function looksLikeDate(v) {
   }
   m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
   if (m) { const y = +m[3]; if (y >= 1900) { const j = g2j(y, +m[2], +m[1]); return { kind: 'g', y: j[0], m: j[1], d: j[2] }; } }
+  // سریال تاریخ اکسل (مثل 45962 یا 45962.334) — پایهٔ 1899-12-30
+  m = s.match(/^(\d{5})(?:\.(\d{1,6}))?$/);
+  if (m) {
+    const n = parseInt(m[1]);
+    if (n >= 40000 && n <= 60000) {
+      const ms = Date.UTC(1899, 11, 30) + n * 86400000;
+      const dt = new Date(ms);
+      const j = g2j(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+      const out = { kind: 'g', y: j[0], m: j[1], d: j[2] };
+      if (m[2]) { const mins = Math.round(parseFloat('0.' + m[2]) * 1440); if (mins > 0 && mins < 1440) out.time = min2t(mins); }
+      return out;
+    }
+  }
   if (/^\d{1,2}$/.test(s)) { const d = +s; if (d >= 1 && d <= 31) return { kind: 'dd', d }; }
   return null;
 }
+/* ---------- پارسر جزئیات تردد ----------
+   دو فرمت پشتیبانی می‌شود:
+   ۱) «شبکه‌ای» (گزارش فارسی ZKTeco — شیت Att.log report): ستون‌ها = روزهای ماه از تاریخ شروع بازه؛
+      بلوک هر نفر با ردیف «کد | نام» و سلول‌های ترددِ چسبیده مثل 17:2022:22 در ردیف(های) بعدی
+   ۲) «ستونی»: ستون تاریخ + ستون(های) ورود/خروج/زمان (یک تردد در هر ردیف یا جفت در ردیف) */
 function parseDetailRows(wb) {
   const byCode = {};
   let monthCount = {};
-  const ingest = (code, name, dateVal, times, dh) => {
-    const dt = looksLikeDate(dateVal);
-    if (!code || !dt) return 0;
+  let fmt = '';
+  let found = 0;
+  const ingest = (code, name, jdt, times, dh) => {
+    if (!code || !jdt) return false;
     let jy, jm, jd;
-    if (dt.kind === 'dd') { jy = 0; jm = 0; jd = dt.d; }
-    else { jy = dt.y; jm = dt.m; jd = dt.d; if (jm >= 1 && jm <= 12) monthCount[`${dt.y}-${String(dt.m).padStart(2,'0')}`] = (monthCount[`${dt.y}-${String(dt.m).padStart(2,'0')}`] || 0) + 1; }
+    if (jdt.kind === 'dd') { jy = 0; jm = 0; jd = jdt.d; }
+    else { jy = jdt.y; jm = jdt.m; jd = jdt.d; const mk = `${jdt.y}-${String(jdt.m).padStart(2,'0')}`; monthCount[mk] = (monthCount[mk] || 0) + 1; }
     if (!byCode[code]) byCode[code] = { name: name || '', ddays: {}, total: 0, days: 0, trips: 0, inc: 0 };
     if (name && !byCode[code].name) byCode[code].name = name;
-    const jkey = dt.kind === 'dd' ? `0-${String(jd).padStart(2,'0')}` : `${jy}-${String(jm).padStart(2,'0')}-${String(jd).padStart(2,'0')}`;
+    const jkey = jdt.kind === 'dd' ? `0-${String(jd).padStart(2,'0')}` : `${jy}-${String(jm).padStart(2,'0')}-${String(jd).padStart(2,'0')}`;
     const day = byCode[code].ddays[jkey] || (byCode[code].ddays[jkey] = { times: [], pairs: [], dh: 0 });
-    for (const t of times) if (!day.times.some(x => t2min(x) === t2min(t))) day.times.push(t);
-    day.dh = Math.max(day.dh, dh);
-    return 1;
+    for (const t of times) if (t && !day.times.some(x => t2min(x) === t2min(t))) day.times.push(t);
+    day.dh = Math.max(day.dh, dh || 0);
+    return true;
   };
-  let found = 0;
+  const norm = x => normFa(String(x ?? '').trim());
   for (const sname of wb.SheetNames) {
     const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sname], { header: 1, raw: false, defval: '' });
     if (!aoa.length) continue;
+    /* --- تشخیص فرمت شبکه‌ای: ردیف اعداد روز (۱..۳۱ صعودی) --- */
+    let dayRowIdx = -1, dayCols = null;
+    for (let i = 0; i < Math.min(aoa.length, 15); i++) {
+      const nums = [];
+      let c0 = -1;
+      for (let c = 0; c < aoa[i].length; c++) {
+        const v = aoa[i][c];
+        if (v !== '' && /^\d{1,2}$/.test(faDig(String(v)).trim())) { if (c0 === -1) c0 = c; nums.push({ c, n: +faDig(String(v)).trim() }); }
+      }
+      if (nums.length >= 7) {
+        // صعودی متوالی یا بازگشت به ۱ (روزهای ماه بعد)
+        let ok = true;
+        for (let k = 1; k < nums.length; k++) {
+          const gap = nums[k].n - nums[k - 1].n;
+          if (gap !== 1 && !(nums[k].n === 1 && nums[k - 1].n >= 28)) { ok = false; break; }
+        }
+        if (ok && nums[0].n <= 3) { dayRowIdx = i; dayCols = nums; break; }
+      }
+    }
+    if (dayRowIdx > -1) {
+      /* ---------- فرمت شبکه‌ای ---------- */
+      fmt = fmt || 'network-grid';
+      // تاریخ شروع بازه: سلول «تاریخ محاسبه» یا الگوی YYYY-MM-DD ~ YYYY-MM-DD
+      let start = null;
+      for (let i = 0; i < dayRowIdx; i++) {
+        for (const cell of aoa[i]) {
+          const m = faDig(String(cell ?? '')).match(/(\d{4}-\d{2}-\d{2})\s*~/);
+          if (m) { start = m[1]; break; }
+        }
+        if (start) break;
+      }
+      if (!start) { // فقط ماهِ ابتدای بازه در ستون‌ها معلوم نیست — از ردیف روزها با ماهِ غالبِ شیت‌های دیگر یا ماه جاری استفاده می‌شود
+        start = null;
+      }
+      let startDate = null;
+      if (start) {
+        const p = start.split('-').map(Number);
+        if (p[0] >= 1300 && p[0] <= 1500) startDate = { jy: p[0], jm: p[1], jd: p[2] };
+        else { const j = g2j(p[0], p[1], p[2]); startDate = { jy: j[0], jm: j[1], jd: j[2] }; }
+      }
+      let curCode = '', curName = '';
+      for (let i = dayRowIdx + 1; i < aoa.length; i++) {
+        const row = aoa[i];
+        const codeIdx = row.findIndex(x => norm(x) === 'کد');
+        if (codeIdx > -1) {
+          curCode = ''; curName = '';
+          for (let c = codeIdx + 1; c < row.length; c++) { const v = faDig(String(row[c] ?? '')).trim(); if (/^\d{1,6}$/.test(v)) { curCode = v; break; } }
+          const nameIdx = row.findIndex(x => norm(x) === 'نام');
+          if (nameIdx > -1) {
+            for (let c = nameIdx + 1; c < Math.min(row.length, nameIdx + 4); c++) {
+              const v = String(row[c] ?? '').trim();
+              if (v && norm(v) !== 'بخش') { curName = v; break; }
+            }
+          }
+          continue;
+        }
+        if (!curCode) continue;
+        // ردیف تردد: هر سلول با محتوا = ترددهای آن روز
+        let hasTimes = false;
+        for (let c = 0; c < row.length; c++) {
+          const raw = row[c];
+          if (raw === '' || raw === null) continue;
+          const times = timesInCell(raw);
+          if (!times.length) continue;
+          hasTimes = true;
+          const num = dayCols.find(x => x.c === c);
+          if (!num) continue;
+          let jdt;
+          if (startDate) {
+            // ستون k = تاریخ شروع + k روز
+            let jy = startDate.jy, jm = startDate.jm, jd = startDate.jd + num.c;
+            while (jd > jLen(jy, jm)) { jd -= jLen(jy, jm); jm++; if (jm > 12) { jm = 1; jy++; } }
+            jdt = { kind: 'j', y: jy, m: jm, d: jd };
+          } else {
+            jdt = { kind: 'dd', d: num.n };
+          }
+          ingest(curCode, curName, jdt, times, 0);
+        }
+        if (!hasTimes && i === dayRowIdx + 1) { /* ردیف اول خالی — بلوک بعدی شخص */ }
+      }
+    }
+    /* --- فرمت ستونی: سرستون تاریخ + ورود/خروج/زمان --- */
     let H = -1, cols = null;
     for (let i = 0; i < Math.min(aoa.length, 30); i++) {
-      const c = aoa[i].map(x => String(x ?? ''));
-      const find = re => c.findIndex(x => re.test(normFa(x)));
+      const c = aoa[i].map(x => norm(x));
+      const find = re => c.findIndex(x => re.test(x));
       const ciCode = find(/کد|code|شناسه/);
-      const ciDate = find(/تاریخ|date|روز/);
+      const ciDate = find(/تاریخ|date/);
       const ciIn = find(/ورود|check.?in|شروع/);
       const ciOut = find(/خروج|check.?out|پایان/);
-      const ciTime = find(/زمان|^time$|ساعت/);
+      const ciTime = find(/^زمان$|^ساعت$|^time$|تردد/);
+      const ciDh = find(/ساعت.?کاری|جمع.?ساعت|کارکرد/);
       if (ciDate > -1 && (ciIn > -1 || ciOut > -1 || ciTime > -1)) {
         const ciName = find(/نام|name/);
-        cols = { ciCode: ciCode > -1 ? ciCode : 0, ciName, ciDate, ciIn, ciOut, ciTime };
+        cols = { ciCode: ciCode > -1 ? ciCode : 0, ciName, ciDate, ciIn, ciOut, ciTime, ciDh };
         H = i; break;
       }
     }
-    if (H === -1) continue;
-    for (let i = H + 1; i < aoa.length; i++) {
-      const r = aoa[i];
-      const code = normFa(r[cols.ciCode] ?? r[0]);
-      if (!code || !/^\d+$/.test(code)) continue;
-      const name = cols.ciName > -1 ? String(r[cols.ciName] ?? '').trim() : '';
-      const rawDate = String(r[cols.ciDate] ?? '').trim();
-      const times = [];
-      if (cols.ciIn > -1 && looksLikeTime(r[cols.ciIn])) times.push(String(r[cols.ciIn]).trim());
-      if (cols.ciOut > -1 && looksLikeTime(r[cols.ciOut])) times.push(String(r[cols.ciOut]).trim());
-      if (!times.length && cols.ciTime > -1 && looksLikeTime(r[cols.ciTime])) times.push(String(r[cols.ciTime]).trim());
-      // تاریخ همراه با ساعت (مثل "2026-11-01 08:03")
-      const dtpart = rawDate.split(/\s+/);
-      if (!times.length && dtpart[1] && looksLikeTime(dtpart[1])) times.push(dtpart[1]);
-      const dateVal = dtpart[0];
-      if (!looksLikeDate(dateVal)) continue;
-      if (ingest(code, name, dateVal, times, 0)) found++;
+    if (H > -1) {
+      fmt = fmt ? fmt + '+column' : 'column';
+      for (let i = H + 1; i < aoa.length; i++) {
+        const r = aoa[i];
+        const code = faDig(String(r[cols.ciCode] ?? r[0] ?? '')).trim();
+        if (!code || !/^\d+$/.test(code)) continue;
+        const name = cols.ciName > -1 ? String(r[cols.ciName] ?? '').trim() : '';
+        const rawDate = String(r[cols.ciDate] ?? '').trim();
+        const dtpart = rawDate.split(/\s+/);
+        const dt = looksLikeDate(dtpart[0]);
+        if (!dt || dt.kind === 'dd') continue; // در فرمت ستونی، تاریخ واقعی لازم است (عدد روزِ تنها = تاریخ نیست)
+        // زمان‌ها فقط از ستون‌های نقشه‌شده (ورود/خروج/زمان) به ترتیب؛ پشتیبان: اولین سلول زمان‌دار
+        let times = [];
+        const pushTimes = arr => { for (const t of arr) if (t && !times.some(x => t2min(x) === t2min(t))) times.push(t); };
+        if (cols.ciIn > -1) pushTimes(timesInCell(r[cols.ciIn]));
+        if (cols.ciOut > -1) pushTimes(timesInCell(r[cols.ciOut]));
+        if (!times.length && cols.ciTime > -1) pushTimes(timesInCell(r[cols.ciTime]));
+        if (!times.length) {
+          for (let c = 0; c < r.length; c++) {
+            if (c === cols.ciDate || (cols.ciDh > -1 && c === cols.ciDh)) continue;
+            const ts = timesInCell(r[c]);
+            if (ts.length) { pushTimes(ts); break; }
+          }
+        }
+        if (!times.length && dt.time) times.push(dt.time);
+        const dh = (cols.ciDh > -1 && !times.length) ? parseHM(r[cols.ciDh]) : 0;
+        if (ingest(code, name, dt, times, dh)) found++;
+      }
     }
   }
-  if (!found) return null;
+  if (!Object.keys(byCode).length) return null;
   const mks = Object.keys(monthCount);
   const mk = mks.length ? mks.sort((a, b) => monthCount[b] - monthCount[a])[0] : null;
   for (const code of Object.keys(byCode)) {
@@ -601,16 +768,17 @@ function parseDetailRows(wb) {
     for (const jkey of Object.keys(d.ddays)) {
       const day = d.ddays[jkey];
       if (day.times.length) day.pairs = pairPunches(day.times).pairs;
-      const hh = dayHours({ pairs: day.pairs, dh: day.dh });
+      const dayObj = { pairs: day.pairs, dh: day.dh };
+      const hh = dayHours(dayObj);
       total += hh;
-      if (hh > 0 || dayIssues({ pairs: day.pairs, dh: day.dh }).some(x => x.type !== 'empty')) days++;
+      if (hh > 0 || dayIssues(dayObj).some(x => x.type !== 'empty')) days++;
       trips += (day.pairs || []).filter(p => p.i && p.o).length;
-      if (dayIssues({ pairs: day.pairs, dh: day.dh }).some(x => x.type !== 'empty')) inc++;
+      if (dayIssues(dayObj).some(x => x.type !== 'empty')) inc++;
     }
     d.total = Math.round(total * 100) / 100;
     d.days = days; d.trips = trips; d.inc = inc;
   }
-  return { byCode, mk };
+  return { byCode, mk, fmt };
 }
 function normFa(s) { return faDig(String(s ?? '')).replace(/[\u200c\s]/g, '').trim(); }
 function parseAttendance(wb) {
@@ -663,7 +831,7 @@ function showImportPreview(rec) {
     <label class="fl">ماه محاسبه (شمسی)</label>
     <input id="impMonth" value="${rec.mk}" inputmode="numeric" placeholder="1405-08">
     ${news ? `<div class="muted mt">${money(news)} نفر جدید خودکار با نرخ پیش‌فرض ${money(state.defaultRate)} تومان ساخته می‌شوند.</div>` : ''}
-    ${hasDet ? `<div class="muted mt">📎 شیت جزئیات تردد پیدا شد — ورود/خروج هر روز (با چند رفت‌وبرگشت) ثبت می‌شود و ترددهای ناقص بعداً قابل اصلاح‌اند.</div>` : ''}
+    ${hasDet ? `<div class="mt ok-note">📎 تردد روزانه پیدا شد (${String(rec.details.fmt || '').startsWith('network-grid') ? 'فرمت شبکهٔ روزهای گزارش فارسی' : 'فرمت ستونی'}) — ورود/خروج با چند رفت‌وبرگشت ثبت می‌شود و ناقص‌ها بعداً قابل اصلاح‌اند.</div>` : ''}
     <div class="scroll mt"><table><tr><th>کد</th><th>نام در اکسل</th><th>ساعت کاری</th>${hasDet ? '<th>روزها</th>' : ''}<th>وضعیت</th></tr>${body}</table></div>
     <div class="mt row">
       <button class="btn block" onclick="applyImport()">✔ ثبت ساعت‌ها</button>
@@ -695,10 +863,14 @@ function applyImport() {
       const pre = state.punches[mk] && state.punches[mk][p.id] ? state.punches[mk][p.id] : {};
       const imp = {};
       let tsum = 0;
+      // روزهای با تاریخ کامل (j) اولویت دارند؛ کلیدهای «0-XX» (بدون ماه) فقط وقتی استفاده می‌شوند که هیچ تاریخ کاملی نباشد
+      const hasJ = Object.keys(d.ddays).some(k => k.length === 10);
       for (const jkey of Object.keys(d.ddays)) {
         const parts = jkey.split('-');
         if (parts.length === 3) {
           if (+parts[1] !== targetM) { skipped++; continue; }
+        } else {
+          if (hasJ) continue;
         }
         const dd = parts[parts.length - 1];
         const day = d.ddays[jkey];
@@ -709,7 +881,9 @@ function applyImport() {
         tsum += dayHours(imp[dd]);
       }
       state.punches[mk] = state.punches[mk] || {};
-      state.punches[mk][p.id] = Object.assign(pre, imp);
+      if (Object.keys(imp).length || Object.keys(pre).length) {
+        state.punches[mk][p.id] = Object.assign(pre, imp); // رکورد خالی نساز که ساعت اکسل را بپوشاند
+      }
       if (tsum > 0) { punched++; state.hours[mk][p.id].excel = Math.round(tsum * 100) / 100; }
     }
   }
@@ -1047,11 +1221,20 @@ async function checkUpdate(manual) {
     if (cmpVer(ver, APP_VERSION) > 0) {
       const asset = (j.assets || []).find(a => String(a.name).toLowerCase().endsWith('.apk'));
       if (asset && window.Aramis && Aramis.downloadAndInstall) {
-        if (confirm(`نسخهٔ جدید ${ver} منتشر شده.\n${String(j.body || '').slice(0, 300)}\n\nدانلود و نصب کنم؟`)) {
-          Aramis.downloadAndInstall(asset.browser_download_url, ver);
-        }
+        openSheet(`
+          <h3>🔄 به‌روزرسانی ${esc(ver)}</h3>
+          <div class="muted" style="white-space:pre-wrap;max-height:40vh;overflow:auto">${esc(String(j.body || 'نسخهٔ جدید منتشر شده.')).slice(0, 500)}</div>
+          <div class="ok-note mt">دانلود خودکار حدود ۳ مگابایت؛ بعد از دانلود، صفحهٔ نصب اندروید باز می‌شود.</div>
+          <div class="mt row">
+            <button class="btn block" onclick="closeModal(); Aramis.downloadAndInstall('${asset.browser_download_url}', '${esc(ver)}')">⬇ دانلود و نصب</button>
+            <button class="btn sec block" onclick="closeModal()">بعداً</button>
+          </div>`);
       } else {
-        alert(`نسخهٔ ${ver} موجود است — از صفحهٔ Release گیت‌هاب دانلود کن:\n${asset ? asset.browser_download_url : j.html_url}`);
+        openSheet(`
+          <h3>🔄 نسخهٔ ${esc(ver)} منتشر شده</h3>
+          <div class="muted">این نسخهٔ نصب‌شده دانلود خودکار ندارد. لینک دانلود:</div>
+          <div class="mt"><a href="${asset ? asset.browser_download_url : j.html_url}" style="color:var(--acc2);word-break:break-all">${asset ? asset.browser_download_url : j.html_url}</a></div>
+          <div class="mt"><button class="btn block" onclick="closeModal()">بستن</button></div>`);
       }
     } else if (!manual) { /* silent: same version */ }
     else { toast('آخرین نسخه نصب است ✔'); }

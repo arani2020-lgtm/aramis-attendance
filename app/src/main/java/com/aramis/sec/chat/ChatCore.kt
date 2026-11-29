@@ -202,7 +202,9 @@ class EphemeralStore {
 
 /* ---------- file chunking (base64 frames) ---------- */
 object FileChunker {
-    const val CHUNK = 48 * 1024
+    /* نکتهٔ مهم: فریم‌ها طول ۲بایتی دارند (بیشینهٔ 65535)؛ چانک ۴۸KB → باینری 65536 نویسهٔ
+       Base64 + سرJSON → از حد می‌گذشت و استریم قفل می‌شد؛ ۳۰KB امن است */
+    const val CHUNK = 30 * 1024
 
     fun chunkB64(data: ByteArray): List<String> {
         val out = ArrayList<String>()

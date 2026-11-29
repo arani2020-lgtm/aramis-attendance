@@ -299,12 +299,21 @@ function renderChat(v) {
   }).join('');
   v.innerHTML = `
   ${chatSt.mode === null ? `
-  <div class="card"><div class="empty"> گفتگوی محرمانه فعال نیست.<br>
-    پیام‌ها رمزنگاری‌شدهٔ سر-به-سر (ECDH + AES-GCM) هستند، <b>هیچ‌وقت ذخیره نمی‌شوند</b> و با بستن گفتگو از هر دو طرف پاک می‌شوند.<br><br>
-    <button class="btn block" onclick="openSettings()">🔐 راه‌اندازی از تنظیمات</button></div></div>` : `
+  <div class="card">
+    <div class="empty">گفتگوی محرمانهٔ دو-به-دو بین دو گوشی روی یک وای‌فای.<br>
+      پیام‌ها رمزنگاری سر-به-سر (ECDH + AES-GCM) دارند، <b>هیچ‌وقت ذخیره نمی‌شوند</b> و با پایان گفتگو از هر دو طرف پاک می‌شوند.</div>
+    <label class="fl">نام نمایشی تو</label>
+    <input id="chatName" placeholder="مثلاً عباس" value="">
+    <div class="mt row">
+      <button class="btn block" onclick="chatStartAsHost()">📡 میزبان شوم (ساخت کد)</button>
+      <button class="btn sec block" onclick="chatJoinSheet()">🔑 پیوستن با کد</button>
+    </div>
+    <div class="muted mt">میزبان کد ۶ رقمی می‌سازد و به همراهش می‌گوید؛ همراه با همان کد در همین صفحه «پیوستن» را می‌زند. کد فقط یک‌بار مصرف است — بعد از هر اتصال، میزبان با دکمهٔ «کد جدید» کد تازه بسازد.</div>
+  </div>` : `
   <div class="card" style="padding:.6rem">
     <div class="sline"><span class="muted">${chatSt.mode === 'host' ? 'میزبان' : 'متصل'}</span>
-      ${chatSt.mode === 'host' ? `<span class="pill ok">کد یک‌بارمصرف: <b class="num">${esc(chatSt.code)}</b></span>` : ''}
+      ${chatSt.mode === 'host' ? `<span class="pill ok">کد یک‌بارمصرف: <b class="num">${esc(chatSt.code)}</b></span>
+      <button class="btn sm sec" onclick="chatNewCodeAct()" title="کد تازه برای نفر بعدی">🔑 کد جدید</button>` : ''}
       <button class="btn sm bad" onclick="chatEndSession()">پایان</button></div>
     ${chatSt.detail ? `<div class="muted">${esc(chatSt.detail)}</div>` : ''}
   </div>
@@ -341,6 +350,7 @@ function pickChatFile() {
 function chatSendFromB64(name, b64) {
   const mime = name.toLowerCase().endsWith('.png') || name.toLowerCase().endsWith('.jpg') || name.toLowerCase().endsWith('.jpeg') ? 'image/' + name.split('.').pop().toLowerCase().replace('jpg', 'jpeg') : 'application/octet-stream';
   const size = Math.floor(b64.length * 3 / 4);
+  if (size > 10 * 1024 * 1024) return toast('حجم فایل بیشتر از ۱۰ مگابایت است');
   const id = 'locf' + Date.now();
   chatSt.msgs.push({ id, from: 'من', txt: '', ts: Date.now(), mine: true, pinned: false, file: { name, mime, size, b64, ready: true } });
   if (window.Aramis && Aramis.chatSendFile) Aramis.chatSendFile(name, mime, b64);
@@ -387,11 +397,19 @@ function chatSaveFile(id) {
   closeModal();
 }
 function chatClearAll() {
-  if (!confirm('پاک‌کردن همهٔ پیام‌ها از هر دو طرف؟')) return;
-  const ids = chatSt.msgs.map(m => m.id);
+  openSheet(`
+    <h3>🧹 پاک‌کردن کل گفتگو</h3>
+    <div class="muted">همهٔ پیام‌ها (شامل سمت دیگر) پاک می‌شوند و قابل بازگشت نیستند.</div>
+    <div class="mt row">
+      <button class="btn bad block" onclick="chatClearAllDo()">🗑 بله، پاک کن</button>
+      <button class="btn sec block" onclick="closeModal()">انصراف</button>
+    </div>`);
+}
+function chatClearAllDo() {
+  const ids = chatSt.msgs.filter(m => !m.sys).map(m => m.id);
   chatSt.msgs = [];
   if (window.Aramis && Aramis.chatDelete) ids.forEach(id => { try { Aramis.chatDelete(id); } catch (e) {} });
-  render();
+  closeModal(); render(); toast('گفتگو پاک شد');
 }
 function chatEndSession() {
   chatSt = { mode: null, msgs: [], code: '', detail: '', fileParts: {} };
@@ -448,9 +466,12 @@ window.__chatEvent = function (evt) {
     const [, id] = s.split(':');
     chatSt.fileParts[id] = (chatSt.fileParts[id] || 0) + 1;
   } else if (s.startsWith('fdone:')) {
-    const id = s.slice(6);
+    // fdone:<id>:<b64 کامل فایل دریافتی>
+    const rest = s.slice(6);
+    const id = rest.slice(0, rest.indexOf(':'));
+    const b64 = rest.slice(rest.indexOf(':') + 1);
     const m = chatSt.msgs.find(x => x.id === id);
-    if (m) m.file.ready = true;
+    if (m && m.file) { m.file.ready = true; m.file.b64 = b64; }
   } else if (s.startsWith('del:')) {
     const id = s.slice(4);
     chatSt.msgs = chatSt.msgs.filter(x => x.id !== id);

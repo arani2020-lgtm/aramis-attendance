@@ -81,10 +81,6 @@ class ChatManager(private val emit: (String) -> Unit) {
                     broadcast = true
                     bind(InetSocketAddress(43700))
                 }
-                val payload = MiniJson.encode(mapOf(
-                    "app" to "aramis", "code" to if (codeUsed) "" else code,
-                    "host" to localIp(), "port" to port.toString(), "name" to myName
-                )).toByteArray(StandardCharsets.UTF_8)
                 val targets = mutableListOf(InetAddress.getByName("255.255.255.255"))
                 try {
                     val nis = NetworkInterface.getNetworkInterfaces()
@@ -101,8 +97,12 @@ class ChatManager(private val emit: (String) -> Unit) {
                         }
                     }
                 } catch (_: Exception) {}
-                val dp = DatagramPacket(payload, payload.size)
                 while (mode == "host" && announceSock != null && !announceSock!!.isClosed) {
+                    // پیلود هر بار ساخته می‌شود: بعد از مصرفِ کد، دیگر کد تبلیغ نمی‌شود
+                    val payload = MiniJson.encode(mapOf(
+                        "app" to "aramis", "code" to if (codeUsed) "" else code,
+                        "host" to localIp(), "port" to port.toString(), "name" to myName
+                    )).toByteArray(StandardCharsets.UTF_8)
                     for (t in targets) {
                         try {
                             val send = DatagramPacket(payload, payload.size, t, 43700)
@@ -280,7 +280,8 @@ class ChatManager(private val emit: (String) -> Unit) {
                     m.data = (m.data ?: ByteArray(0)) + part
                     emit("fc:" + f.id + ":" + f.fields["seq"])
                     if (m.size > 0 && (m.data ?: ByteArray(0)).size >= m.size) {
-                        emit("fdone:" + f.id)
+                        // دادهٔ کامل به JS برگردد تا ذخیره/بازکردن فایل ممکن شود
+                        emit("fdone:" + f.id + ":" + Base64.getEncoder().encodeToString(m.data))
                     }
                 }
             }

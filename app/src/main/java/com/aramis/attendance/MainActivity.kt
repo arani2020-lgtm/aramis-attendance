@@ -102,8 +102,29 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
+            /* دیالوگ‌های JS: پیاده‌سازی واقعی — پیش‌فرض WebView confirm() را false می‌دهد
+               و همین باعث شده بود دکمهٔ بروزرسانی هیچ‌وقت دانلود را شروع نکند */
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setMessage(message ?: "")
+                        .setPositiveButton("باشه") { _, _ -> result?.confirm() }
+                        .setOnCancelListener { result?.cancel() }
+                        .show()
+                }
+                return true
+            }
+
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                return super.onJsConfirm(view, url, message, result)
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setMessage(message ?: "")
+                        .setPositiveButton("تأیید") { _, _ -> result?.confirm() }
+                        .setNegativeButton("انصراف") { _, _ -> result?.cancel() }
+                        .setOnCancelListener { result?.cancel() }
+                        .show()
+                }
+                return true
             }
         }
 
@@ -220,19 +241,46 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 try {
                     val f = File(cacheDir, "aramis-update.apk")
+                    if (f.exists()) f.delete()   // فایل ناقص قبلی پاک شود
                     val conn = URL(url).openConnection() as HttpURLConnection
                     conn.connectTimeout = 20000
-                    conn.readTimeout = 60000
-                    conn.inputStream.use { input -> FileOutputStream(f).use { input.copyTo(it) } }
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "نصب نسخهٔ $label", Toast.LENGTH_SHORT).show()
-                        val uri: Uri = FileProvider.getUriForFile(
-                            this@MainActivity, "com.aramis.attendance.fileprovider", f)
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    conn.readTimeout = 120000
+                    conn.instanceFollowRedirects = true
+                    val expected = conn.contentLengthLong
+                    var downloaded = 0L
+                    var lastPct = -1
+                    conn.inputStream.use { input ->
+                        FileOutputStream(f).use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                downloaded += n
+                                out.write(buf, 0, n)
+                                if (expected > 0) {
+                                    val pct = (downloaded * 100 / expected).toInt()
+                                    if (pct >= lastPct + 25) {
+                                        lastPct = pct
+                                        runOnUiThread { Toast.makeText(this@MainActivity, "دانلود %$pct...", Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            }
                         }
-                        startActivity(intent)
+                    }
+                    // بررسی سالم بودن دانلود
+                    if (expected > 0 && downloaded != expected) {
+                        runOnUiThread { Toast.makeText(this@MainActivity, "دانلود ناقص بود ($downloaded از $expected) — دوباره تلاش کن", Toast.LENGTH_LONG).show() }
+                        f.delete()
+                        return@Thread
+                    }
+                    if (downloaded < 1_000_000) {
+                        runOnUiThread { Toast.makeText(this@MainActivity, "فایل دانلودشده معتبر نیست — دوباره تلاش کن", Toast.LENGTH_LONG).show() }
+                        f.delete()
+                        return@Thread
+                    }
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "نصب نسخهٔ $label...", Toast.LENGTH_SHORT).show()
+                        installApkFile(f)
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
@@ -240,6 +288,29 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }.start()
+        }
+
+        private fun installApkFile(f: File) {
+            try {
+                // روی اندروید ۸+ اجازهٔ «نصب از منابع ناشناس» لازم است
+                if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                    Toast.makeText(this@MainActivity, "اول اجازهٔ «نصب از منابع ناشناس» را بده تا نصب ادامه پیدا کند", Toast.LENGTH_LONG).show()
+                    try {
+                        val si = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName"))
+                        si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(si)
+                    } catch (_: Exception) {}
+                }
+                val uri: Uri = FileProvider.getUriForFile(this@MainActivity, "com.aramis.attendance.fileprovider", f)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "خطا در اجرای نصب: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
 
         @JavascriptInterface
