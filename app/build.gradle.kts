@@ -18,8 +18,8 @@ android {
         applicationId = "com.aramis.attendance"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.5.0"
+        versionCode = 11
+        versionName = "2.5.1"
     }
 
     signingConfigs {
