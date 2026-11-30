@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.8.0';
+const APP_VERSION = '2.9.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -237,7 +237,7 @@ let hoursMonth = curMonth();
 let nesieFilter = 'all';
 function render() {
   const v = document.getElementById('view');
-  ({ dash: renderDash, staff: renderStaff, hours: renderHours, nesie: renderNesie, payroll: renderPayroll }[curTab] || renderDash)(v);
+  ({ dash: renderDash, staff: renderStaff, hours: renderHours, nesie: renderNesie, payroll: renderPayroll, payslips: renderPayslips, chat: renderChat }[curTab] || renderDash)(v);
 }
 
 /* ---------- dashboard ---------- */
@@ -405,23 +405,22 @@ function addStaff() {
 }
 function editStaff(id) {
   const p = personById(id); if (!p) return;
+  const ini = esc(p.name).trim().charAt(0);
   openSheet(`
-    <h3>ویرایش پرسنل — ${esc(p.name)}</h3>
-    <label class="fl">نام</label><input id="eName" value="${esc(p.name)}">
+    <div class="form-hero">
+      <div class="fh-av">${ini}</div>
+      <div><div class="fh-t">${esc(p.name)}</div><div class="fh-s">کد ${esc(p.code)} · ${num(p.rate) > 0 ? money(num(p.rate)) + ' ت/ساعت' : 'بدون نرخ'}</div></div>
+    </div>
+    <div class="fsec">👤 هویت</div>
+    <label class="fl">نام و نام خانوادگی</label><input id="eName" value="${esc(p.name)}">
     <div class="frow">
       <div><label class="fl">کد پرسنلی</label><input id="eCode" value="${esc(p.code)}"></div>
-      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric"></div>
-    </div>
-    <h3 class="mt">اطلاعات تماس و بانکی</h3>
-    <div class="frow">
-      <div><label class="fl">شماره موبایل</label><input id="ePhone" value="${esc(p.phone || '')}" inputmode="tel" placeholder="09xx..."></div>
       <div><label class="fl">کد ملی</label><input id="eNid" value="${esc(p.nationalId || '')}" inputmode="numeric"></div>
     </div>
+    <div class="fsec">💰 نرخ و حقوق</div>
     <div class="frow">
-      <div><label class="fl">شماره حساب</label><input id="eAcc" value="${esc(p.accountNo || '')}" inputmode="numeric"></div>
-      <div><label class="fl">بانک</label><input id="eBank" value="${esc(p.accountBank || '')}" placeholder="مثلاً ملت"></div>
+      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric"></div>
     </div>
-    <h3 class="mt">اطلاعات حقوقی (مبنای ماهانه)</h3>
     <div class="frow">
       <div><label class="fl">حقوق پایه (تومان)</label><input id="eBase" inputmode="numeric" value="${faDig(String(p.baseSalary || 0))}"></div>
       <div><label class="fl">حق مسکن</label><input id="eHouse" inputmode="numeric" value="${faDig(String(p.housingAid || 0))}"></div>
@@ -433,6 +432,14 @@ function editStaff(id) {
     <div class="frow">
       <div><label class="fl">بیمه (٪ از حقوق پایه)</label><input id="eIns" inputmode="decimal" value="${faDig(String(p.insurancePct || 0))}"></div>
       <div><label class="fl">مالیات (٪)</label><input id="eTax" inputmode="decimal" value="${faDig(String(p.taxPct || 0))}"></div>
+    </div>
+    <div class="fsec">🏦 تماس و بانک</div>
+    <div class="frow">
+      <div><label class="fl">شماره موبایل</label><input id="ePhone" value="${esc(p.phone || '')}" inputmode="tel" placeholder="09xx..."></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">شماره حساب</label><input id="eAcc" value="${esc(p.accountNo || '')}" inputmode="numeric"></div>
+      <div><label class="fl">بانک</label><input id="eBank" value="${esc(p.accountBank || '')}" placeholder="مثلاً ملت"></div>
     </div>
     <div class="mt row">
       <button class="btn block" onclick="saveStaff('${id}')">💾 ذخیره</button>

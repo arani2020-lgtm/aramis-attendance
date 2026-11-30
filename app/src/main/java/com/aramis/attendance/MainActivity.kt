@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
 import android.print.PrintManager
+import org.json.JSONObject
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.JavascriptInterface
@@ -81,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         web.addJavascriptInterface(Bridge(), "Aramis")
+        lanSync = LanSync(this) { ev -> runOnUiThread { web.evaluateJavascript("window.__lanEvent && window.__lanEvent($ev)", null) } }
 
         chat = ChatManager { evt -> js("window.__chatEvent && window.__chatEvent(${jsonStr(evt)})") }
         btReceiver = object : BroadcastReceiver() {
@@ -232,6 +234,11 @@ class MainActivity : AppCompatActivity() {
         return sb.append("\"").toString()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        try { lanSync?.stop() } catch (_: Exception) {}
+    }
+
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
@@ -356,6 +363,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lanSync: LanSync? = null
+
     inner class Bridge {
         @JavascriptInterface
         fun notifyUpdate(ver: String, url: String, title: String, body: String) {
@@ -365,6 +374,26 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startUpdate(url: String, ver: String) {
             runOnUiThread { startAutoUpdate(url, ver) }
+        }
+
+        @JavascriptInterface
+        fun lanStart(name: String) { lanSync?.start(name) }
+
+        @JavascriptInterface
+        fun lanStop() { lanSync?.stop() }
+
+        @JavascriptInterface
+        fun lanSetName(name: String) { lanSync?.setName(name) }
+
+        @JavascriptInterface
+        fun lanPeers(): String { return lanSync?.peersJson() ?: "[]" }
+
+        @JavascriptInterface
+        fun lanMyIp(): String { return lanSync?.myIp() ?: "" }
+
+        @JavascriptInterface
+        fun lanPost(ip: String, path: String, body: String): String {
+            return lanSync?.post(ip, path, body) ?: JSONObject().put("ok", false).toString()
         }
 
         @JavascriptInterface

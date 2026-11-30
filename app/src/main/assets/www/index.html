@@ -311,6 +311,61 @@
   /* بخش‌بندی منو */
   .grp-title{ font-size:.72rem; color:var(--mut); font-weight:700; margin:.9rem .2rem .35rem; letter-spacing:.02em }
   .grp-title:first-child{ margin-top:.3rem }
+  /* --- v2.9: چت LAN --- */
+  .chat-head{display:flex;align-items:center;gap:.7rem}
+  .chat-av{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:1.3rem;
+    background:linear-gradient(135deg,#4338CA,#9333EA);box-shadow:0 4px 12px rgba(124,58,237,.3);flex-shrink:0}
+  .chat-info{background:var(--card2);border:1px dashed var(--line);border-radius:12px;padding:.8rem;font-size:.8rem;margin-top:.7rem;line-height:1.9}
+  .chat-peers{display:flex;gap:.45rem;flex-wrap:wrap;margin:.7rem 0}
+  .peer-chip{display:inline-flex;align-items:center;gap:.4rem;background:color-mix(in srgb,var(--ok) 10%,transparent);
+    border:1px solid color-mix(in srgb,var(--ok) 30%,transparent);border-radius:999px;padding:.3rem .7rem;font-size:.72rem;font-weight:700}
+  .peer-chip small{color:var(--mut);font-weight:400;direction:ltr}
+  .pdot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:blink 1.2s ease-in-out infinite}
+  .chat-msgs{display:flex;flex-direction:column;gap:.45rem;max-height:42vh;overflow-y:auto;padding:.5rem .1rem;
+    background:var(--inbg);border-radius:14px;border:1px solid var(--line)}
+  .cmsg{max-width:82%;align-self:flex-start}
+  .cmsg.mine{align-self:flex-end}
+  .cmsg .cb{background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:.5rem .7rem;font-size:.82rem;word-break:break-word}
+  .cmsg.mine .cb{background:linear-gradient(135deg,var(--acc),color-mix(in srgb,var(--acc) 75%,#9333EA));color:#fff;border:0;border-radius:14px 14px 4px 14px}
+  .cmsg .cm{font-size:.62rem;color:var(--mut);margin:.15rem .3rem 0}
+  .chat-inputbar{display:flex;gap:.5rem;margin-top:.6rem}
+  .chat-inputbar input{border-radius:999px}
+  .chat-inputbar .btn{border-radius:999px;padding:.55rem .9rem;flex-shrink:0}
+  /* --- v2.9: فرم حرفه‌ای --- */
+  .form-hero{display:flex;align-items:center;gap:.8rem;padding:.8rem;margin:-.3rem -.3rem .4rem;
+    background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 12%,var(--card2)),var(--card2));
+    border:1px solid color-mix(in srgb,var(--acc) 25%,var(--line));border-radius:16px}
+  .fh-av{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:1.25rem;font-weight:800;color:#fff;
+    background:linear-gradient(135deg,var(--acc),#9333EA);box-shadow:0 4px 12px rgba(124,58,237,.3);flex-shrink:0}
+  .fh-t{font-weight:800;font-size:.95rem}
+  .fh-s{font-size:.72rem;color:var(--mut)}
+  .fsec{display:flex;align-items:center;gap:.4rem;font-size:.75rem;font-weight:800;color:var(--acc2);
+    margin:.9rem 0 .2rem;padding-bottom:.3rem;border-bottom:1px dashed var(--line)}
+  /* --- v2.9: تقویم حرفه‌ای --- */
+  .cal{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.8rem;box-shadow:var(--shadow);margin-bottom:.8rem}
+  .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.6rem}
+  .cal-head b{font-size:.92rem}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+  .cal .wd{text-align:center;font-size:.62rem;color:var(--mut);font-weight:700;padding:.25rem 0}
+  .cal-d{aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;
+    font-size:.78rem;font-weight:600;position:relative;border:1px solid transparent;transition:.12s}
+  .cal-d:active{transform:scale(.9)}
+  .cal-d.worked{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+  .cal-d.incomplete{border:1.5px dashed var(--bad);color:var(--bad)}
+  .cal-d.today{background:var(--acc);color:#fff;box-shadow:0 3px 10px rgba(124,58,237,.4);font-weight:800}
+  .cal-d.holiday{color:var(--bad)}
+  .cal-d .dot{position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.7}
+  .cal-legend{display:flex;gap:.9rem;flex-wrap:wrap;margin-top:.6rem;font-size:.66rem;color:var(--mut)}
+  .cal-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:.3rem;vertical-align:middle}
+  /* --- v2.9: کارتکس مدرن --- */
+  .plrow{border-radius:12px}
+  .pairline input[type="time"]{border-radius:9px;padding:.42rem .5rem;font-size:.82rem;text-align:center;font-variant-numeric:tabular-nums}
+  .pairline input.miss{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--inbg))}
+  .dh-in{max-width:4.6rem;text-align:center;border-radius:9px !important}
+  table.cardex{border-radius:12px}
+  table.cardex th{font-size:.72rem}
+  .delbtn{border:0;background:none;color:var(--mut);cursor:pointer;font-size:.85rem;padding:.15rem;border-radius:8px}
+  .delbtn:active{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}
@@ -341,12 +396,14 @@
   <button data-t="nesie"><span class="ic">📋</span>نسیه</button>
   <button data-t="payroll"><span class="ic">💰</span>حقوق</button>
   <button data-t="payslips"><span class="ic">🧾</span>فیش</button>
+  <button data-t="chat"><span class="ic">💬</span>چت</button>
 </nav>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="fileInput" accept=".xls,.xlsx,.json,*/*" style="display:none">
 <div id="printArea"></div>
 <script src="qrcode.min.js"></script>
 <script src="features.js"></script>
+<script src="chat.js"></script>
 
 <script>
 /* --- تم: پیش‌فرض روشن، ذخیره در localStorage --- */
