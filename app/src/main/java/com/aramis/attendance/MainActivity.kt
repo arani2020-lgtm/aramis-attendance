@@ -9,6 +9,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -49,6 +58,18 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         web = WebView(this)
         setContentView(web)
+
+        // --- کانال نوتیفیکیشن به‌روزرسانی ---
+        if (Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel("update", "به‌روزرسانی", NotificationManager.IMPORTANCE_HIGH)
+            ch.description = "اعلان نسخه‌های جدید برنامه حضور غیاب"
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+        // اجازه نوتیف (اندروید ۱۳+)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 202)
+        }
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -139,6 +160,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         web.loadUrl("file:///android_asset/www/index.html")
+
+        // اگر از دکمه نوتیف آمده‌ایم، دانلود خودکار شروع شود
+        handleUpdateIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handleUpdateIntent(intent)
+    }
+
+    private fun handleUpdateIntent(intent: Intent?) {
+        val url = intent?.getStringExtra("auto_update_url") ?: return
+        val ver = intent.getStringExtra("auto_update_ver") ?: ""
+        // کمی صبر تا WebView بالا بیاید، بعد دانلود خودکار
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            startAutoUpdate(url, ver)
+        }, 1200)
     }
 
     override fun onPause() {
@@ -199,7 +237,110 @@ class MainActivity : AppCompatActivity() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
+
+    // ================= به‌روزرسانی: نوتیف + دانلود/نصب خودکار =================
+    private fun showUpdateNotify(ver: String, url: String, title: String, body: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        // دکمه تأیید: مستقیم دانلود و نصب خودکار
+        val okIntent = PendingIntent.getBroadcast(this, 0,
+            Intent(this, UpdateActionReceiver::class.java).apply {
+                action = "UPDATE_CONFIRM"; putExtra("url", url); putExtra("ver", ver)
+                setPackage(packageName)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // دکمه رد
+        val noIntent = PendingIntent.getBroadcast(this, 1,
+            Intent(this, UpdateActionReceiver::class.java).apply {
+                action = "UPDATE_DISMISS"; setPackage(packageName)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // باز کردن اپ با لمس بدنه نوتیف
+        val openIntent = PendingIntent.getActivity(this, 2,
+            Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+        val style = Notification.BigTextStyle().bigText(body.ifBlank { "نسخهٔ $ver منتشر شده. با تأیید، دانلود و نصب خودکار انجام می‌شود." })
+        val b = Notification.Builder(this, "update")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title.ifBlank { "به‌روزرسانی جدید — نسخهٔ $ver" })
+            .setContentText("برای دانلود و نصب خودکار، تأیید کن")
+            .setStyle(style)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "✅ تأیید و نصب خودکار", okIntent)
+            .addAction(0, "✖ بعداً", noIntent)
+        nm.notify(1001, b.build())
+    }
+
+    fun dismissUpdateNotify() {
+        getSystemService(NotificationManager::class.java).cancel(1001)
+    }
+
+    fun progressNotify(pct: Int) {
+        val nm = getSystemService(NotificationManager::class.java)
+        val b = Notification.Builder(this, "update")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("در حال دانلود به‌روزرسانی")
+            .setContentText("%$pct")
+            .setProgress(100, pct, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        nm.notify(1002, b.build())
+    }
+
+    fun doneProgressNotify() {
+        getSystemService(NotificationManager::class.java).cancel(1002)
+    }
+
+    // دانلود با نوتیف پیشرفت + نصب خودکار
+    fun startAutoUpdate(url: String, ver: String) {
+        dismissUpdateNotify()
+        Toast.makeText(this, "شروع دانلود نسخهٔ $ver...", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val f = File(cacheDir, "update.apk")
+                if (f.exists()) f.delete()
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 20000; conn.readTimeout = 180000
+                conn.instanceFollowRedirects = true
+                val expected = conn.contentLengthLong
+                var downloaded = 0L; var last = -1
+                conn.inputStream.use { input ->
+                    FileOutputStream(f).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            downloaded += n; out.write(buf, 0, n)
+                            if (expected > 0) {
+                                val pct = (downloaded * 100 / expected).toInt()
+                                if (pct >= last + 5) { last = pct; progressNotify(pct) }
+                            }
+                        }
+                    }
+                }
+                doneProgressNotify()
+                if (expected > 0 && downloaded != expected || downloaded < 1_000_000) {
+                    runOnUiThread { Toast.makeText(this, "دانلود ناقص بود — دوباره تلاش کن", Toast.LENGTH_LONG).show() }
+                    f.delete(); return@Thread
+                }
+                runOnUiThread { installApkFile(f) }
+            } catch (e: Exception) {
+                doneProgressNotify()
+                runOnUiThread { Toast.makeText(this, "خطا در دانلود: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
     inner class Bridge {
+        @JavascriptInterface
+        fun notifyUpdate(ver: String, url: String, title: String, body: String) {
+            runOnUiThread { showUpdateNotify(ver, url, title, body) }
+        }
+
+        @JavascriptInterface
+        fun startUpdate(url: String, ver: String) {
+            runOnUiThread { startAutoUpdate(url, ver) }
+        }
+
         @JavascriptInterface
         fun getVersion(): String {
             val pi = packageManager.getPackageInfo(packageName, 0)

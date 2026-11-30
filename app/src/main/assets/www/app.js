@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -1640,6 +1640,13 @@ async function checkUpdate(manual) {
     const ver = String(j.tag_name).replace(/^aramis-?v?/i, '');
     if (cmpVer(ver, APP_VERSION) > 0) {
       const asset = (j.assets || []).find(a => String(a.name).toLowerCase().endsWith('.apk'));
+      // --- v2.2: نوتیف سیستم با دکمه تأیید → دانلود و نصب خودکار ---
+      if (asset && window.Aramis && Aramis.notifyUpdate) {
+        Aramis.notifyUpdate(ver, asset.browser_download_url, 'به‌روزرسانی جدید — نسخهٔ ' + ver,
+          esc(String(j.body || '')).slice(0, 300) || 'با تأیید، دانلود و نصب خودکار انجام می‌شود.');
+        toast('نسخهٔ جدید ' + ver + ' پیدا شد — نوتیف را تأیید کن تا خودکار نصب شود');
+        return;
+      }
       if (asset && window.Aramis && Aramis.downloadAndInstall) {
         openSheet(`
           <h3>🔄 به‌روزرسانی ${esc(ver)}</h3>
