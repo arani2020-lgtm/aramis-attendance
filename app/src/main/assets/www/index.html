@@ -257,6 +257,15 @@
   body.pdfmode .fish-voucher{background:#fff !important;padding:0}
   body.pdfmode .fish-voucher *{color:#111 !important}
   body.pdfmode .fv-net{border-color:#5B4BD6 !important;background:#F4F2FF !important;color:#5B4BD6 !important}
+
+  /* --- v2.5: وضعیت ردیف‌ها: قرمز ناقص / سبز کامل --- */
+  .plrow{border-inline-start:4px solid transparent; border-radius:10px; margin:2px 0; padding-inline-start:.5rem}
+  .plrow.row-ok{border-inline-start-color:var(--ok); background:color-mix(in srgb,var(--ok) 8%,transparent)}
+  .plrow.row-bad{border-inline-start-color:var(--bad); background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  .plrow .st-ic{font-size:.95rem; flex-shrink:0}
+  table.cardex tr.inc{background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  table.cardex tr.ok-row{background:color-mix(in srgb,var(--ok) 8%,transparent)}
+  table.cardex tr.ok-row td{border-bottom-color:color-mix(in srgb,var(--ok) 25%,transparent)}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}

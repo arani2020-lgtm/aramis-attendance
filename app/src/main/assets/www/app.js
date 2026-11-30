@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -484,7 +484,12 @@ function renderMonthList(v) {
     ${base.length > 6 ? `<input class="search-in" placeholder="🔍 جست‌وجوی نام یا کد..." value="${esc(plFilter)}" oninput="plFilter=this.value;render()">` : ''}
     ${shown.length === 0 ? `<div class="empty">کسی با این نام/کد پیدا نشد.</div>` : shown.map(r => {
       const eff = effHours(m, r.p.id);
-      return `<div class="plrow" onclick="openPerson('${r.p.id}')">
+      const bad = r.t.incomplete > 0;
+      const hasData = r.t.days > 0 || eff > 0;
+      const cls = !hasData ? '' : (bad ? 'row-bad' : 'row-ok');
+      const ic = !hasData ? '' : (bad ? '<span class="st-ic">\u274c</span>' : '<span class="st-ic">\u2705</span>');
+      return `<div class="plrow ${cls}" onclick="openPerson('${r.p.id}')">
+        ${ic}
         <div class="nm"><b>${esc(r.p.name)}</b><span>کد ${esc(r.p.code)} · ${money(r.t.trips)} رفت‌وبرگشت</span></div>
         ${r.t.incomplete ? `<span class="badge-warn">${money(r.t.incomplete)} ناقص</span>` : ''}
         <div class="tot">${hrs(eff)}<small>ساعت · ${money(r.t.days)} روز</small></div>
@@ -561,7 +566,8 @@ function cardexRow(pid, dd, day, jy, jm) {
       <input type="time" value="${esc(pr.o || '')}" class="${iss.some(x => (x.type === 'noout' || x.type === 'badtime' || x.type === 'zero') && x.idx === idx) ? 'miss' : ''}" oninput="setPairLive('${pid}','${dd}',${idx},'o',this.value)" title="خروج">
       <button class="delbtn" onclick="delPair('${pid}','${dd}',${idx})" title="حذف">✕</button>
     </div>`).join('');
-  return `<tr class="${iss.length ? 'inc' : ''}" id="cr-${dd}">
+  const okCls = (!iss.length && h > 0) ? 'ok-row' : '';
+  return `<tr class="${iss.length ? 'inc' : okCls}" id="cr-${dd}">
     <td class="cday">${d}<small>${JMONTHS[jm - 1]}</small><small class="muted">${jWeekday(dateStr)}</small>
       <button class="delbtn" onclick="delDay('${pid}','${dd}')" title="حذف روز">🗑</button></td>
     <td class="cpairs">
@@ -585,7 +591,10 @@ function liveRefresh(pid, dd) {
   if (hEl) hEl.textContent = hrs(dayHours(day));
   if (sEl) sEl.innerHTML = iss.length ? `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` : `<span class="badge-ok">✔ کامل</span>`;
   const tr = document.getElementById('cr-' + dd);
-  if (tr) tr.classList.toggle('inc', iss.length > 0);
+  if (tr) {
+    tr.classList.toggle('inc', iss.length > 0);
+    tr.classList.toggle('ok-row', iss.length === 0 && dayHours(day) > 0);
+  }
   liveRefreshInputs(pid, dd, iss);
   const T = monthPunchTotals(m, pid);
   const tEl = document.getElementById('liveTotal');
