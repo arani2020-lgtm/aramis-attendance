@@ -1,5 +1,5 @@
 'use strict';
-/* آرامیس v1.1 — دستگاه‌ها + چت محرمانه + قفل PIN — طراح: عباس صدیق */
+/* برنامه حضور غیاب v1.1 — دستگاه‌ها + چت محرمانه + قفل PIN — طراح: عباس صدیق */
 
 /* ---------- sha256 (pure JS, for PIN hashing) ---------- */
 function sha256hex(str) {
@@ -130,7 +130,7 @@ function renderSettingsBody() {
       <button class="btn sec block" onclick="pickBackup()">♻️ بازیابی</button>
     </div>
     <h3 class="mt">درباره</h3>
-    <div class="sline"><span>حضور غیاب آرامیس</span><span>نسخه ${APP_VERSION}</span></div>
+    <div class="sline"><span>برنامه حضور غیاب</span><span>نسخه ${APP_VERSION}</span></div>
     <div class="sline"><span>طراح</span><b>عباس صدیق</b></div>
     <div class="mt"><button class="btn sec block" onclick="checkUpdate(false)">🔄 بررسی به‌روزرسانی</button></div>`);
 }

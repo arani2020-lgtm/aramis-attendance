@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>حضور غیاب آرامیس</title>
+<title>برنامه حضور غیاب</title>
 <script src="xlsx.full.min.js"></script>
 <script src="app.js"></script>
 <style>
@@ -33,7 +33,8 @@
     display:flex; flex-direction:column; align-items:center; gap:.15rem; cursor:pointer; padding:.3rem 0; border-radius:10px}
   nav button .ic{font-size:1.15rem; line-height:1}
   nav button.on{color:var(--acc2); background:rgba(124,92,252,.12); font-weight:700}
-  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:.85rem .9rem; margin-bottom:.8rem}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:.85rem .9rem; margin-bottom:.8rem;
+    box-shadow:0 2px 10px rgba(0,0,0,.18)}
   .card h3{margin:0 0 .6rem; font-size:.92rem; color:var(--acc2); display:flex; align-items:center; justify-content:space-between}
   .stats{display:grid; grid-template-columns:1fr 1fr; gap:.6rem}
   .stat{background:var(--card2); border:1px solid var(--line); border-radius:12px; padding:.7rem .8rem}
@@ -41,7 +42,9 @@
   .stat .l{font-size:.72rem; color:var(--mut)}
   .stat.wide{grid-column:1/-1}
   .btn{display:inline-flex; align-items:center; gap:.4rem; border:0; border-radius:11px; padding:.62rem .95rem;
-    font-family:inherit; font-size:.85rem; font-weight:700; cursor:pointer; background:var(--acc); color:#fff}
+    font-family:inherit; font-size:.85rem; font-weight:700; cursor:pointer; background:var(--acc); color:#fff;
+    transition:background .15s}
+  .btn:hover{background:var(--acc2)}
   .btn.sec{background:var(--card2); color:var(--txt); border:1px solid var(--line)}
   .btn.ok{background:var(--ok)} .btn.bad{background:var(--bad)} .btn.sm{padding:.35rem .6rem; font-size:.75rem; border-radius:9px}
   .btn.block{width:100%; justify-content:center}
@@ -161,6 +164,17 @@
   .btxt{font-size:.85rem;line-height:1.7;word-break:break-word}
   .bfile{font-size:.78rem;color:#C4B5FD;margin-top:.2rem}
   .bmeta{font-size:.62rem;color:var(--mut);margin-top:.25rem;text-align:left}
+
+  /* --- v2.0: فیش حقوقی --- */
+  table.fish{width:100%;border-collapse:collapse;font-size:.8rem}
+  table.fish td{padding:.45rem .5rem;border-bottom:1px solid #25304A;text-align:right;vertical-align:top}
+  table.fish td.fl{color:var(--mut);width:38%;white-space:nowrap}
+  table.fish td.fv{font-weight:600}
+  table.fish td.net{color:var(--ok)}
+  .fish-sign{display:flex;justify-content:space-between;margin-top:14pt;padding:0 18pt;font-size:10pt}
+  body.pdfmode .fish-sign{color:#000 !important}
+  body.pdfmode table.fish td{color:#000 !important;border-color:#888 !important}
+  body.pdfmode table.fish td.fl{color:#444 !important}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}
@@ -174,9 +188,9 @@
 </head>
 <body>
 <header>
-  <div class="logo">🛡️</div>
+  <div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAPiUlEQVR4nOVba5BcxXX+Tve9896dfUqR9Vz0XEACWQiIl0LggHmUDVWADCQUibETEDgGl50iuGJkUTFVYAqRQMUxMQKCwcACtnk/gsHFIxghIx56sxJotZKWXWnR7szszr23z8mPnpmdXe1jZrSyoHJutR739u0+5/TX3zndtwf4fy506O+vJGDjobZToRwtwCoBIH/GTleqZVjm4NCdN5FCVqeVquwXy6u7XAGtJn9j4Yy/rvUdNRVs6plFl9v5oYhSZJikR2Xdjs27H9g3+GS5ziGDS2mnRAcs13nDZ09bPsfVzkUCOQfA0QAaiPSfHQ4CQIQByH6ANhHhBRa0bv3k15uH6zyWlKC3beioKctnuCF9oxAu1eTGRBgiBgIGgJK8fRhEERSINIgUmP0sQK1+kL1pe8cT20pxwjgOsA3Mm7H8MiK9WpHTYNiDiARERIAo28aRogPJ/UEsIkJEjlYhMAe9DPNP23a23p2zgTEKUY6h+TIH+EMwd/pFN2kd/jGLD2EOQKTHfu+IikDEkFKOIheGvTu27Wz9/lhOGJE1lxWMv+AmrcM/DjgbiBgGwQGEcjPw81gIBEfESMBZX+vQdXNnXHgH0GqWYdmIJD3CSFrYz5124aXKCT1k2PMJ+LyFvVJEBAgcFXYDk1nxUftv/3MkThhm1EoFrJL50y+ZwuRtBFGVZVoqO75+TkQAYiJ4bNSitl2tbTZxGwyRwwzbSAAkwMC/KuUmWZhtnSMO7UoLCViIdJTIv9XeHJq1Fv9HAeCZk8+f5YTUZoK4Yp9/0aA/kjCBIFCL2tof35BDOgNFCFiGZQoAnBBdqpUTZgiXQ3hEJEopUYoOc7F9lIMEgbBSjgLM5dbWVwt2H4SA2dPOe01pp4XZZ4BKS2+JkM16CILgsMNFAGitEQmHUcYaiIm0EjHvt7U/eXxRUwV9CYDMnHl+jTa8nZSqFWEBaFx7iADfD7Dw2ObeObNnZzzPU1SqG/LVSrRDIHDdEO/avSu2bt371Y6jIKW9KwAIIgMaPGfbrmc6kBtwxz5fScAq0QbTSaHWMj+oNM0UDGdx7tcu+qxen1yXTkOpcXBDyqqUV57IFh5nYcsMxKIQXrJtx9vvXNnkIhkXjJvu520RUjpifMwC0AEsJ6AVOQdYZiQJ6gUOBAGXHPrEUmVfb8YdSEki02+g1Aiv5oz0BgS+BzguwQ3l7mWBwBe4ISAUoSHOGeIAMYiGHdTPNvuF/aQIxcXWLAFywgTS7KCh+K4zpArYYqpEXFnDbH2lSbQmVlqUUkPfVwrwPcDzgJlzFZoWEGLVDKJcOBaFTErjky2CHVsYjgO4YTviQ20QUZpIKSIBKYDL0FUAEojwkNFxRqxYOrkM1mfYuMGDb1vCAtJ9QP0kwqlfJ6TTWXR87CFoF7hhBQLgZQWOAzQd4+L4lghef06wd5cgXgUYU0QVYtsfqmcZDoAAw6bMEAcEALQNG2U5QCBgCFgAziNIrPGpA8DchQqnnMt4/YU0qpIaJ381hi/NcuDkejcG2LMzwLuvD6BtYy++dnEc77yi8eFag0S1fQ6ybXOh+cGrHD2Hy8QhAEMRoBSQSQlmzlNoOcfg+UdTOPubCRzV7A6+mRtNrYFpTQ6mNSXQ3hbgyQf6cOYFcfieg63vG0TjBOZhCKBKETBUhrFVMMSz5VwQydGHQEQQBIJwFDjtfOClx9O4+KpqHNXsIPBlkP3VINWKACYQTJ+t8Hc/qMXLv8vgL88SVNUQfF8K7dp3K9Xy4ClwMF0XIFxO4SIECIgE6T7GV87S+ODtDFrOjqF+st1GcFwCH8RugAhDOwRAgZwMTj8vgnffyKDlHIVMikEkEBbbVWHwK9B1bAQUQ6W8IoLC/Ax8IJEk1DYa9KcFC5eGIAKse2cT9u/vhdYKIgJmhojAGC6Ezv/6xW/wjytuR1OzXYdF4wFqGxR8D4N9ALC7cJXoOo4DKoeW5Oa/YKCfMa1Joafbx6z5bqHfF198C6cvuxL3rXkKRASlFIgIWiu8+so7uPyyG9HV1YPbVl+LcCiGpmaNfZ0+ZswhDPQPoszuQFampxkrCgxFQKmSX3Dk/ykIfKBuEtB3gDFrftjmYSy44UffwhlnnoRVK+/Ggw8+h5/cdCWmTp2Ef/+3hzHQn8UNP/oWmo9uKrT8pRku2j/yUduIHHfIMBQfOgkOcYBBAA23LPPzTUMYzLlQZQA3BGSzgljcgozIzv2lS4/G08/egUceeQlX/O0qxBMx/PTmFTjn3BargzEg0lAKlv0N4LhALsYW+hjEXZl6juWAwWqVIaCYawLf5mqeN9iWUsoSoAAXX3wmFh8/H9msh4WL5uR4gKC1Loxy4AmIABMU7C9CwMSEwYMdUG4qjMH6IgCzVfrAfsHk6Qr79hpMa3LskoFQIDtjGPPmzwAAMDO0HqSjfPfdnQaRGOFAjx1vzkeBgj3l6Jrz4LAANHEkKFY5NgInBOz8yKC2wcGOLb5dVA/TU2uLBmY+ePGUc1bbRg91kxzs3Gbguig4QAQQqpSsg7EcEGAotMoIgwCM2AWMdoC97QaBr5HuY3TtMVAaRXl8rnOlDjJexCZHvT2MfZ0G2nHQvj2AE7IO4BGnwJEOg5QPgwxhKaDgtec8LG6J4Hf/nbKN0wgrvCLJp7tEwBNrUljcEsGbL/hQKg9/GbIYKv86uPMJS4TsLJBcgiMIhYCPNwfYst4mQvff3gs2do0gArAZWkTsM6WAh+7qw+yjHexqI2xe7yMcIbCRwVSbK02CBOOnwhXBP3eJDVPCQBAI4knCi49l0dOlccwJIaz52QF8uDZrO9ZDCxGweb2He245gKYFDgLPwVO/GkCimhAEOX5hyW9/iF1/lq/ncBkaBYIAol1IuVEAAoJCENhdZM69bwIgUQ38Zk0/Tjk7hJP/KoqtH2Tx3ltZJOs1krUKRHa+93QbhCOEpadFsXEd45Un+5GoJhgjhV6siixiyCGoAuLK0XP4JBghDxj1Q+qowoHAoJcTCdfr2yPhcGRwrhoGEkng9eez2LBO4aSvhtA030La920/VTUaNQ0OunYLHv15Fp/uNqiqsXXyQgR4nkhVvVbhxMABz/MlFEPZDihhQ6Rc8w0cJ4IHn/iPxh/8w4K96VTz1L5Un+O6gzu2JgDiVYRMivHMQ/2IRBXqJikkqu2X9XSvYH8Xoz/NiMbJjnyQV1sAJQgCRiJRo449pWvtT39+9XpHx04RCcrU9WAZhQPyf5cwr0TgOgrdXanw6nu+N2neiTs6opG48TxTIETO7Q8Q2VWidgX7PjXYscXHjs0+ujsNlBIkkgSlLH/Y99iSYyoqSa6Xk5am/njb3V9/entb5pJIJFLFYgRlf60e0wGmouBixCAaDUnnnr7o7feuaDymZe8u14mx7xvrJB6MDiawYVJpuwvshgCti57l6goY5DuAAT5p/iPtvPTR7J0N13Vu3J39m6SbbArEY7HbnGVdJSKg/OTCGEOxWEjad+6P3fWrq+qPP/WzXZqiEgRm1D0ULirFz1gE8DWykRTevOwOvHP5XXhlTmvk42PpvEn3L5rHx2qRNCuowxEGK9oRso0bYygRj8i2rR2Jux+7smbJ6Zld4CiMCQanQwlFwFC+Ix+c/Qj2LngP0VQSVV41JOVxpC4ikeunEdVpwMsR9kTuCFWUCRZdgQkoURWTDz7YXn3/01dXnXBa0MF+BMbYTEbGKxCQp6Un3kWfzvsQ4VQ1PpNedJnP0BSfol6adzPNaJqKYEkYGGCIKk/n4d+RJmwtUFyMCai6Oi5r126oeeT318SWnq52B9kQMbMUdo5HKcxGTNalWUuCPop6xmODq6d/A8cnZmP13KuwIf0JNqXaEauJgqWSjHCcKXCoCChGQnUyIa+/8afaJ9/6Xvik0yJ7vAGHRIyMPvpGvIxLC7+i9xtpvS/T3d/LIWBeaKq8/OVbUe9U45rNdyICF0FbP6BRQM0RJsHRkZBMJuTl379R/9KH33eWnproHMg4JMIywryX/rSiRSdGUn21v1xz840/m6ke7E2GY65c33EvXd92D7699XZkGhj0Sh/89b1ATOVWV5WHwWGZYPHBg4kROx2q5JlnX24Mh/6588SWW7refu2zxkjMiIiyH2WJJZNStOiEeL+a8vAvb/jhqqYpU+efN/B0p7h+QOGLJ+Ge3mcR9h04r2WQvq/DnlyQcnUVFHLrnOQc0CoAwI7ZD2O/JNv7E3PcwZiAqqqq5PHfPjU5/M3onsUn/2Tfujd76qNxu7rPpIiOWRz3quc+vWbFtT+c/BeT51wYBAOMqFLec93w/9CDcEMYJh3A6/ZAMQXRZEmjJB0FABTAEO10Fz9RxTWy5LWD+UCuVSkPWmPDjtlQdaJKft36yJS2zC3Z406o29+fBmXSQvOOiQeTj3v1vhXX/X1icuNRl7J49niOCCihADD8PRlw2gdVKat1IaSV1L8AIGaTDWjgE/ueHfRi9xEAaZi86H+J9MkixpR8RKZEsXhXks700lVXXLOruve7Vf0DA8ljz/jTvZdfdV7QUDvnOyCTW+AMO51S5mmSoSJMpJQwb+j+9P1FRa1IEQnmTlISnrOdyQQiwBbLwobi0Sr5xX13Ts0k7/eWnLHjgSu++41MfU3TFdb44tMpRaUo4aqgMIgghBcBcM7WgxCgAHDD1Oa5CJwNsAvDw3NMLjd9BQGM8d5QFPmy4zpRYSOlnEuqQNh+isKS7t3vvwtrmwGGhkEGluvujk3bmPkxkFIibMbN3CopuWUMwYHrJFq0VlE2BiKgie+PDUgpZvO8NX6lQlE2NNzbCoAkJx83U0vwIQGR3L3DefotT+WHow/Jtc9MvLinc9NGWHsKDhieCDGwXB3ofO9jgbkOSmsBB/k87TBdSire5R/v4oCU1gy5oadz0wb7kx+MdVg6L/a4fG1j82qlneuEfR+gL9KJcQEkIOW6bPw1PV2bv523aXjF0QyyJxUAU9u44A6l9bXCDIEENOI+4udHBDAEKFIOMQf39Hy6+TuwpDfiZudYI1pwQk3jgquJcCuRiosYwC4b89xwpFGRj3UMQBNpEpEshP+lp2vLbcjxGkbJIEpRXgMwdXVzm+HoVQK5gEjp/No+F5yP2I+mALI/XyKyOYTQUwxz44GubesxjvFABT+bq2mcexyJukRIzoLIfFIqdiR/NCUi/QTaJsD/MMvDvfu2rh2u81hSjub5iFEY7bq6OdPEcaYLBQ0i+RPCcpi9QbkMzjCJ3gcnaO/Zs33nWHpOtCjLqJ83WeZglB+BjSWHOlqHO0kqRY4kB33x5f8AF2r3Mnn9zXUAAAAASUVORK5CYII=" style="width:100%;height:100%;border-radius:11px" alt=""></div>
   <div class="titles">
-    <h1>حضور غیاب آرامیس</h1>
+    <h1>برنامه حضور غیاب</h1>
     <div class="sub">ساعت‌کاری و حقوق پرسنل ساعتی · نسخه <span id="vLabel">—</span></div>
   </div>
   <button id="btnGear" onclick="openSettings()" title="تنظیمات">⚙️</button>
