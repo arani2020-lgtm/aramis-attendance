@@ -213,6 +213,50 @@
   .dline .tag.cre{color:#86EFAC;border:1px solid #14532D;background:rgba(34,197,94,.12)}
   body.light .dline .tag.deb{color:#B91C1C;background:#FEE2E2;border-color:#FECACA}
   body.light .dline .tag.cre{color:#166534;background:#DCFCE7;border-color:#BBF7D0}
+
+  /* --- v2.3: تب فیش — کارت‌های پرسنلی --- */
+  .slip-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .slip-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem;cursor:pointer;
+    position:relative;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.15);transition:transform .15s}
+  .slip-card:active{transform:scale(.97)}
+  .slip-card::before{content:'';position:absolute;inset-inline-start:0;top:0;bottom:0;width:4px;
+    background:linear-gradient(180deg,var(--acc),var(--acc2))}
+  .slip-card .sc-head{display:flex;align-items:center;gap:.55rem;margin-bottom:.45rem}
+  .slip-av{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--acc2));
+    color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.9rem;flex-shrink:0}
+  .slip-card .sc-name{font-weight:800;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .slip-card .sc-sub{font-size:.66rem;color:var(--mut)}
+  .slip-card .sc-amount{margin-top:.4rem}
+  .slip-card .sc-amount .l{font-size:.64rem;color:var(--mut)}
+  .slip-card .sc-amount .v{font-weight:800;color:var(--ok);font-size:.95rem}
+  .slip-card .sc-net{position:absolute;inset-inline-end:.6rem;top:.6rem;font-size:.6rem;padding:.12rem .4rem;
+    border-radius:999px;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok);font-weight:700}
+  /* --- فیش رسمی چاپی --- */
+  .fish-voucher{background:#fff;color:#111;border-radius:14px;padding:1.1rem .9rem;position:relative;overflow:hidden}
+  .fish-voucher::before{content:'';position:absolute;top:0;inset-inline:0;height:6px;
+    background:linear-gradient(90deg,#5B4BD6,#8B71FF,#22C55E)}
+  .fv-head{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #5B4BD6;padding-bottom:.6rem;margin-bottom:.7rem}
+  .fv-head .t{font-weight:900;font-size:1.05rem;color:#5B4BD6}
+  .fv-head .sub{font-size:.72rem;color:#555}
+  .fv-org{font-weight:800;font-size:.95rem}
+  .fv-qr{background:#fff;border:1px solid #ddd;border-radius:10px;padding:4px}
+  .fv-sec{margin:.55rem 0}
+  .fv-sec-t{font-size:.72rem;font-weight:800;color:#5B4BD6;margin-bottom:.3rem;display:flex;align-items:center;gap:.3rem}
+  .fv-sec-t::after{content:'';flex:1;height:1px;background:#E4E2F5}
+  .fv-line{display:flex;justify-content:space-between;padding:.32rem 0;border-bottom:1px dashed #EAEAF4;font-size:.8rem}
+  .fv-line .l{color:#555}
+  .fv-line .v{font-weight:700;font-variant-numeric:tabular-nums}
+  .fv-line.cre .v{color:#16A34A}
+  .fv-line.deb .v{color:#DC2626}
+  .fv-net{display:flex;justify-content:space-between;background:#F4F2FF;border:1.5px solid #5B4BD6;border-radius:10px;
+    padding:.6rem .8rem;margin-top:.5rem;font-weight:900;font-size:.95rem;color:#5B4BD6}
+  .fv-words{font-size:.72rem;color:#444;margin-top:.45rem;text-align:center;font-style:italic}
+  .fv-sign{display:flex;justify-content:space-between;margin-top:1rem;padding:0 .6rem;font-size:.75rem;color:#555}
+  .fv-sign div{width:40%;border-top:1px dashed #999;padding-top:.3rem;text-align:center}
+  .fv-meta{font-size:.62rem;color:#888;text-align:center;margin-top:.6rem}
+  body.pdfmode .fish-voucher{background:#fff !important;padding:0}
+  body.pdfmode .fish-voucher *{color:#111 !important}
+  body.pdfmode .fv-net{border-color:#5B4BD6 !important;background:#F4F2FF !important;color:#5B4BD6 !important}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}
@@ -243,11 +287,13 @@
   <button data-t="devices"><span class="ic">📡</span>دستگاه</button>
   <button data-t="nesie"><span class="ic">🧾</span>نسیه</button>
   <button data-t="payroll"><span class="ic">💰</span>حقوق</button>
+  <button data-t="payslips"><span class="ic">🧾</span>فیش</button>
   <button data-t="chat"><span class="ic">💬</span>چت</button>
 </nav>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="fileInput" accept=".xls,.xlsx,.json,*/*" style="display:none">
 <div id="printArea"></div>
+<script src="qrcode.min.js"></script>
 <script src="features.js"></script>
 
 <script>

@@ -490,7 +490,7 @@ window.__chatEvent = function (evt) {
 const _aramisRender = render;
 render = function () {
   const v = document.getElementById('view');
-  const map = { dash: renderDash, staff: renderStaff, hours: renderHours, nesie: renderNesie, payroll: renderPayroll, devices: renderDevices, chat: renderChat };
+  const map = { dash: renderDash, staff: renderStaff, hours: renderHours, nesie: renderNesie, payroll: renderPayroll, payslips: renderPayslips, devices: renderDevices, chat: renderChat };
   (map[curTab] || renderDash)(v);
 };
 const _aramisOnFilePicked = window.__onFilePicked;

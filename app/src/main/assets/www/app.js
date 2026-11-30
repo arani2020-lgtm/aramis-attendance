@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -1194,162 +1194,6 @@ function delBonus(m, id) {
 
 
 /* ---------- فیش حقوقی ---------- */
-function payslipHtml(mk, pid) {
-  const p = personById(pid); if (!p) return '';
-  const r = payrollRows(mk).find(x => x.p.id === pid) || { h: 0, x: 0, base: 0, ex: 0, bo: 0, ne: 0, net: 0 };
-  const hr = hoursRec(mk, pid);
-  const T = monthPunchTotals(mk, pid);
-  const bonusList = (state.bonuses[mk] || []).filter(b => b.pid === pid);
-  const insDue = [];
-  for (const inv of state.invoices) {
-    if (inv.pid !== pid) continue;
-    for (const ins of (inv.installments || [])) if (ins.month === mk)
-      insDue.push({ amount: num(ins.amount), paid: !!ins.paid, no: inv.no || '—', note: inv.note || '' });
-  }
-  // وام/مساعده این ماه (هر قسطِ وام که در این ماه سررسید دارد و پرداخت نشده)
-  const loanRows = [];
-  for (const ln of (state.loans || [])) {
-    if (ln.pid !== pid) continue;
-    for (const ins of (ln.installments || [])) if (ins.month === mk && !ins.paid)
-      loanRows.push({ label: (ln.kind === 'loan' ? 'قسط وام' : 'قسط مساعده') + (ln.title ? ' — ' + ln.title : ''), amount: num(ins.amount) });
-  }
-  // ردیف‌های دستی بدهکار/بستانکار
-  const xl = ((state.extraLines[mk] || {})[pid]) || [];
-  const debManual = xl.filter(x => x.dir === 'deb').reduce((s, x) => s + num(x.amount), 0);
-  const creManual = xl.filter(x => x.dir === 'cre').reduce((s, x) => s + num(x.amount), 0);
-  const baseSalary = num(p.baseSalary), housing = num(p.housingAid), food = num(p.foodAid), child = num(p.childAid);
-  const insurance = Math.round(baseSalary * num(p.insurancePct) / 100);
-  const tax = Math.round(baseSalary * num(p.taxPct) / 100);
-  const gross = baseSalary + r.base + r.ex + r.bo + housing + food + child + creManual;
-  const deductions = insurance + tax + r.ne + loanRows.reduce((s, l) => s + l.amount, 0) + debManual;
-  const netFinal = gross - deductions;
-  const jmNum = +mk.split('-')[1];
-  const days = [];
-  for (let d = 1; d <= jLen(+mk.split('-')[0], jmNum); d++) {
-    const dd = String(d).padStart(2, '0');
-    const day = (punchesOf(mk, pid) || {})[dd];
-    if (day && (dayIssues(day).some(x => x.type !== 'empty') || num(day.dh) > 0)) days.push(d);
-  }
-  const sline = (l, v, cls) => `<tr><td class="fl">${l}</td><td class="fv ${cls || ''}">${v}</td></tr>`;
-  const rowD = (l, v) => `<tr><td class="fl">${l}</td><td class="fv num" style="color:var(--bad)">${money(v)}</td></tr>`;
-  const rowC = (l, v) => `<tr><td class="fl">${l}</td><td class="fv num" style="color:var(--ok)">${money(v)}</td></tr>`;
-  return `
-  <div class="ptitle">فیش حقوق — ${esc(p.name)}</div>
-  <div class="psub">${esc(state.org)} · ${mkTitle(mk)} · کد پرسنلی: ${esc(p.code)} · صدور: ${todayStr()}</div>
-  <table class="fish">
-    <tr><th colspan="2">📌 مشخصات</th></tr>
-    ${sline('کد ملی', esc(p.nationalId || '—'))}
-    ${sline('موبایل', esc(p.phone || '—'))}
-    ${sline('شماره حساب', esc(p.accountNo || '—') + (p.accountBank ? ' — بانک ' + esc(p.accountBank) : ''))}
-    <tr><th colspan="2">📥 بستانکاری‌ها (مزایا)</th></tr>
-    ${baseSalary ? rowC('حقوق پایه ماهانه', baseSalary) : ''}
-    ${r.h ? rowC('حقوق ساعتی (' + hrs(r.h) + ' ساعت × ' + money(num(p.rate)) + ')', r.base) : ''}
-    ${r.ex ? rowC('اضافه‌کاری (' + hrs(r.x) + ' ساعت)', r.ex) : ''}
-    ${bonusList.length ? rowC('پاداش: ' + bonusList.map(b => esc(b.note || 'پاداش')).join('، '), r.bo) : ''}
-    ${housing ? rowC('حق مسکن', housing) : ''}
-    ${food ? rowC('حق خواروبار', food) : ''}
-    ${child ? rowC('حق اولاد', child) : ''}
-    ${creManual ? rowC('سایر بستانکاری (دستی)', creManual) : ''}
-    <tr><th colspan="2">📤 بدهکاری‌ها (کسورات)</th></tr>
-    ${insurance ? rowD('بیمه (' + faDig(String(p.insurancePct || 0)) + '٪)', insurance) : ''}
-    ${tax ? rowD('مالیات (' + faDig(String(p.taxPct || 0)) + '٪)', tax) : ''}
-    ${insDue.length ? rowD('نسیه: ' + insDue.map(i => 'فاکتور ' + esc(i.no)).join('، '), r.ne) : ''}
-    ${loanRows.map(l => rowD(esc(l.label), l.amount)).join('')}
-    ${debManual ? rowD('سایر بدهکاری (دستی)', debManual) : ''}
-    <tr><th colspan="2">🧮 محاسبه نهایی</th></tr>
-    ${sline('جمع بستانکاری‌ها', '<b>' + money(gross) + ' تومان</b>')}
-    ${sline('جمع بدهکاری‌ها', '<b style="color:var(--bad)">' + money(deductions) + ' تومان</b>')}
-    ${sline('<b>خالص پرداختی</b>', '<b>' + money(netFinal) + ' تومان</b>', 'net')}
-    ${sline('مبلغ به حروف', faWords(netFinal))}
-  </table>
-  ${days.length ? `
-  <table class="fish mt">
-    <tr><th colspan="4">🗓 ریز روزهای حضور</th></tr>
-    <tr><th>روز</th><th>ترددها (ورود ← خروج)</th><th>ساعت</th><th>وضعیت</th></tr>
-    ${days.map(d => {
-      const dd = String(d).padStart(2, '0');
-      const day = punchesOf(mk, pid)[dd];
-      const iss = dayIssues(day).filter(x => x.type !== 'empty');
-      const pairsTxt = (day.pairs || []).map(pr => `${pr.i || '؟'} ← ${pr.o || 'ناقص'}`).join(' ، ');
-      return `<tr><td>${d} ${JMONTHS[jmNum - 1]}</td><td>${esc(pairsTxt) || (num(day.dh) ? 'بدون تردد: ' + hrs(num(day.dh)) + ' ساعت' : '—')}</td>
-        <td>${hrs(dayHours(day))}</td><td>${iss.length ? 'ناقص' : '✔'}</td></tr>`;
-    }).join('')}
-    <tr><th colspan="2">جمع</th><th>${hrs(r.h)}</th><th>${T.incomplete ? money(T.incomplete) + ' ناقص' : '✔'}</th></tr>
-  </table>` : ''}
-  <div class="fish-sign">
-    <div>امضای کارمند</div><div>امضای کارفرما</div>
-  </div>
-  <div class="pfoot">برنامه حضور غیاب</div>`;
-}
-
-/* فیش تکی: انتخاب پرسنل */
-let slipPerson = null;
-function openPayslip(pid) {
-  slipPerson = pid;
-  renderPayslipSheet();
-}
-function renderPayslipSheet() {
-  const mk = payrollMonth;
-  const persons = activeStaff();
-  const pid = slipPerson || (persons[0] && persons[0].id);
-  const p = personById(pid); if (!p) return toast('پرسنلی نیست');
-  openSheet(`
-    <h3>🧾 فیش حقوق — ${mkTitle(mk)}</h3>
-    <label class="fl">انتخاب پرسنل</label>
-    <select id="slipSel" onchange="slipPerson=this.value;renderPayslipSheet()">${persons.map(x => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${esc(x.name)} (کد ${esc(x.code)})</option>`).join('')}</select>
-    ${extraLinesManagerHtml(mk, pid)}
-    <div class="scroll mt" style="max-height:52vh;overflow:auto">${payslipHtml(mk, pid)}</div>
-    <div class="mt row">
-      <button class="btn block" onclick="pdfPayslip('${pid}',true)">📤 PDF</button>
-      <button class="btn sec block" onclick="printPayslip('${pid}')">🖨 چاپ</button>
-    </div>`);
-}
-function payslipPdfName(pid) {
-  const p = personById(pid);
-  return `payslip-${payrollMonth}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
-}
-function pdfPayslip(pid, share) {
-  setPrintArea(payslipHtml(payrollMonth, pid));
-  makePdfAndShare(payslipPdfName(pid), share);
-}
-function printPayslip(pid) { setPrintArea(payslipHtml(payrollMonth, pid)); doPrint(); }
-
-/* ردیف‌های دستی بدهکار/بستانکار فیش */
-function addExtraLine(mk, pid, dir) {
-  openSheet(`
-    <h3>${dir === 'deb' ? '📤 ردیف بدهکار (کسر)' : '📥 ردیف بستانکار (اضافه)'} — ${esc((personById(pid) || {}).name || '')}</h3>
-    <label class="fl">عنوان ردیف</label><input id="xlLabel" placeholder="مثلاً هزینه سرویس، عیدی، کارکرد اضافه...">
-    <label class="fl">مبلغ (تومان)</label><input id="xlAmount" inputmode="numeric" placeholder="۵۰۰٬۰۰۰">
-    <div class="mt"><button class="btn block" onclick="saveExtraLine('${mk}','${pid}','${dir}')">✔ ثبت</button></div>`);
-}
-function saveExtraLine(mk, pid, dir) {
-  const label = document.getElementById('xlLabel').value.trim() || (dir === 'deb' ? 'بدهکار' : 'بستانکار');
-  const amount = num(document.getElementById('xlAmount').value);
-  if (amount <= 0) return toast('مبلغ را وارد کن');
-  if (!state.extraLines[mk]) state.extraLines[mk] = {};
-  if (!state.extraLines[mk][pid]) state.extraLines[mk][pid] = [];
-  state.extraLines[mk][pid].push({ id: uid(), label, amount, dir });
-  save(); closeModal(); renderPayslipSheet(); toast('ردیف ثبت شد ✔');
-}
-function delExtraLine(mk, pid, id) {
-  if (!state.extraLines[mk] || !state.extraLines[mk][pid]) return;
-  state.extraLines[mk][pid] = state.extraLines[mk][pid].filter(x => x.id !== id);
-  save(); renderPayslipSheet();
-}
-/* در فیش تکی، بخش مدیریت ردیف‌ها: */
-function extraLinesManagerHtml(mk, pid) {
-  const xl = ((state.extraLines[mk] || {})[pid]) || [];
-  if (!xl.length) return '';
-  return `<div class="mt"><h3>ردیف‌های دستی این ماه</h3>` + xl.map(x => `
-    <div class="dline"><span class="tag ${x.dir}">${x.dir === 'deb' ? 'بدهکار' : 'بستانکار'}</span>
-      <span style="flex:1">${esc(x.label)}</span><span class="num">${money(num(x.amount))} ت</span>
-      <button class="delbtn" onclick="delExtraLine('${mk}','${pid}','${x.id}')">✕</button></div>`).join('') + `
-    <div class="row mt">
-      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','deb')">➕ بدهکار</button>
-      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','cre')">➕ بستانکار</button>
-    </div></div>`;
-}
-
 /* مبلغ به حروف فارسی */
 function faWords(n) {
   n = Math.round(Math.abs(num(n)));
@@ -1377,27 +1221,6 @@ function faWords(n) {
   return groups.join(' و ') + ' تومان';
 }
 
-/* نمایش/چاپ/PDF فیش */
-function openPayslip(pid) {
-  const mk = payrollMonth;
-  const p = personById(pid); if (!p) return;
-  openSheet(`
-    <h3>فیش حقوق ${esc(p.name)} — ${mkTitle(mk)}</h3>
-    <div class="scroll" style="max-height:56vh;overflow:auto">${payslipHtml(mk, pid)}</div>
-    <div class="mt row">
-      <button class="btn block" onclick="pdfPayslip('${pid}',true)">📤 PDF</button>
-      <button class="btn sec block" onclick="printPayslip('${pid}')">🖨 چاپ</button>
-    </div>`);
-}
-function payslipPdfName(pid) {
-  const p = personById(pid);
-  return `payslip-${payrollMonth}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
-}
-function pdfPayslip(pid, share) {
-  setPrintArea(payslipHtml(payrollMonth, pid));
-  makePdfAndShare(payslipPdfName(pid), share);
-}
-function printPayslip(pid) { setPrintArea(payslipHtml(payrollMonth, pid)); doPrint(); }
 
 
 /* ---------- v2.1: وام و مساعده ---------- */
@@ -1488,6 +1311,248 @@ function autoBackup() {
     // مرورگر: در localStorage جدا ذخیره می‌شود (حداقل یک نسخه امن)
     try { localStorage.setItem(LS_KEY + '_auto', js); } catch (e) {}
   } catch (e) {}
+}
+
+
+
+
+/* ردیف‌های دستی بدهکار/بستانکار فیش */
+function addExtraLine(mk, pid, dir) {
+  openSheet(`
+    <h3>${dir === 'deb' ? '📤 ردیف بدهکار (کسر)' : '📥 ردیف بستانکار (اضافه)'} — ${esc((personById(pid) || {}).name || '')}</h3>
+    <label class="fl">عنوان ردیف</label><input id="xlLabel" placeholder="مثلاً هزینه سرویس، عیدی، کارکرد اضافه...">
+    <label class="fl">مبلغ (تومان)</label><input id="xlAmount" inputmode="numeric" placeholder="۵۰۰٬۰۰۰">
+    <div class="mt"><button class="btn block" onclick="saveExtraLine('${mk}','${pid}','${dir}')">✔ ثبت</button></div>`);
+}
+function saveExtraLine(mk, pid, dir) {
+  const label = document.getElementById('xlLabel').value.trim() || (dir === 'deb' ? 'بدهکار' : 'بستانکار');
+  const amount = num(document.getElementById('xlAmount').value);
+  if (amount <= 0) return toast('مبلغ را وارد کن');
+  if (!state.extraLines[mk]) state.extraLines[mk] = {};
+  if (!state.extraLines[mk][pid]) state.extraLines[mk][pid] = [];
+  state.extraLines[mk][pid].push({ id: uid(), label, amount, dir });
+  save(); closeModal(); renderSlipSheet(); toast('ردیف ثبت شد ✔');
+}
+function delExtraLine(mk, pid, id) {
+  if (!state.extraLines[mk] || !state.extraLines[mk][pid]) return;
+  state.extraLines[mk][pid] = state.extraLines[mk][pid].filter(x => x.id !== id);
+  save(); renderSlipSheet();
+}
+function extraLinesManagerHtml(mk, pid) {
+  const xl = ((state.extraLines[mk] || {})[pid]) || [];
+  return `<div style="display:flex;gap:.4rem;margin:.4rem 0">
+      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','deb')">➕ بدهکار</button>
+      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','cre')">➕ بستانکار</button>
+    </div>` + (xl.length ? `<div class="mt">` + xl.map(x => `
+    <div class="dline"><span class="tag ${x.dir}">${x.dir === 'deb' ? 'بدهکار' : 'بستانکار'}</span>
+      <span style="flex:1">${esc(x.label)}</span><span class="num">${money(num(x.amount))} ت</span>
+      <button class="delbtn" onclick="delExtraLine('${mk}','${pid}','${x.id}')">✕</button></div>`).join('') + `</div>` : '');
+}
+
+/* ---------- v2.3: تب فیش ---------- */
+let slipMonth = null;
+function renderPayslips(v) {
+  const m = slipMonth || payrollMonth;
+  const staff = activeStaff();
+  const rows = payrollRows(m);
+  const totNet = rows.reduce((s, r) => s + r.net, 0);
+  v.innerHTML = `
+  <div class="card">
+    <h3>
+      <button class="btn sm sec" onclick="slipShift(-1)">‹</button>
+      <span>🧾 فیش‌های ${mkTitle(m)}</span>
+      <button class="btn sm sec" onclick="slipShift(1)">›</button>
+    </h3>
+    <div class="stats mt">
+      <div class="stat accent"><div class="l">تعداد فیش</div><div class="v">${money(staff.length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
+      <div class="stat"><div class="l">جمع خالص ماه</div><div class="v num">${money(totNet)} ت</div></div>
+    </div>
+    <div class="mt row">
+      <button class="btn sec block" onclick="printAllSlips()">🖨 چاپ همه</button>
+      <button class="btn sec block" onclick="pdfAllSlips(true)">📤 PDF همه</button>
+    </div>
+  </div>
+  ${staff.length === 0 ? `<div class="card"><div class="empty">پرسنلی ثبت نشده — از تب «پرسنل» اضافه کن.</div></div>` : `
+  <div class="slip-grid">
+    ${staff.map(p => {
+      const r = rows.find(x => x.p.id === p.id) || { net: 0, h: 0 };
+      const ini = esc(p.name).trim().charAt(0);
+      return `<div class="slip-card" onclick="openPayslip('${p.id}')">
+        <span class="sc-net">خالص</span>
+        <div class="sc-head">
+          <div class="slip-av">${ini}</div>
+          <div style="min-width:0"><div class="sc-name">${esc(p.name)}</div>
+          <div class="sc-sub">کد ${esc(p.code)} · ${hrs(r.h)} ساعت</div></div>
+        </div>
+        <div class="div-amount" style="margin-top:.4rem"><div class="l" style="font-size:.64rem;color:var(--mut)">خالص پرداختی</div><div class="v num" style="font-weight:800;color:var(--ok);font-size:.95rem">${money(r.net)} تومان</div></div>
+      </div>`;
+    }).join('')}
+  </div>`}`;
+}
+function slipShift(d) { slipMonth = mkShift(slipMonth || payrollMonth, d); render(); }
+
+/* QR کد فیش */
+function qrInContainer(container, text) {
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(text); qr.make();
+    container.innerHTML = qr.createSvgTag({ cellSize: 2, margin: 0 });
+    const sv = container.querySelector('svg');
+    if (sv) { sv.style.width = '64px'; sv.style.height = '64px'; }
+  } catch (e) { container.textContent = ''; }
+}
+
+/* فیش رسمی زیبا با QR */
+function payslipVoucherHtml(mk, pid) {
+  const p = personById(pid); if (!p) return '';
+  const r = payrollRows(mk).find(x => x.p.id === pid) || { h: 0, x: 0, base: 0, ex: 0, bo: 0, ne: 0, net: 0 };
+  const bonusList = (state.bonuses[mk] || []).filter(b => b.pid === pid);
+  const insDue = [];
+  for (const inv of state.invoices) { if (inv.pid !== pid) continue;
+    for (const ins of (inv.installments || [])) if (ins.month === mk)
+      insDue.push({ amount: num(ins.amount), paid: !!ins.paid, no: inv.no || '—' });
+  }
+  const loanRows = [];
+  for (const ln of (state.loans || [])) { if (ln.pid !== pid) continue;
+    for (const ins of (ln.installments || [])) if (ins.month === mk && !ins.paid)
+      loanRows.push({ label: (ln.kind === 'loan' ? 'قسط وام/مساعده' : 'قسط'), amount: num(ins.amount) });
+  }
+  const xl = ((state.extraLines[mk] || {})[pid]) || [];
+  const debManual = xl.filter(x => x.dir === 'deb').reduce((s, x) => s + num(x.amount), 0);
+  const creManual = xl.filter(x => x.dir === 'cre').reduce((s, x) => s + num(x.amount), 0);
+  const baseSalary = num(p.baseSalary), housing = num(p.housingAid), food = num(p.foodAid), child = num(p.childAid);
+  const insurance = Math.round(baseSalary * num(p.insurancePct) / 100);
+  const tax = Math.round(baseSalary * num(p.taxPct) / 100);
+  const gross = baseSalary + r.base + r.ex + r.bo + housing + food + child + creManual;
+  const deductions = insurance + tax + r.ne + loanRows.reduce((s, l) => s + l.amount, 0) + debManual;
+  const netFinal = gross - deductions;
+  const qrData = `SLIP|${p.code}|${mk}|${netFinal}`;
+  const creRow = (l, v) => `<div class="fv-line cre"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
+  const debRow = (l, v) => `<div class="fv-line deb"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
+  const infoRow = (l, v) => `<div class="fv-line"><span class="l">${l}</span><span class="v">${v}</span></div>`;
+  return `
+  <div class="fish-voucher">
+    <div class="fv-head">
+      <div><div class="fv-org">${esc(state.org)}</div>
+        <div class="t">فیش حقوق</div>
+        <div class="sub">${mkTitle(mk)} · صدور: ${todayStr()}</div></div>
+      <div class="fv-qr" data-qr="${esc(qrData)}"></div>
+    </div>
+    <div class="fv-sec">
+      <div class="fv-sec-t">👤 مشخصات کارمند</div>
+      ${infoRow('نام', '<b>' + esc(p.name) + '</b>')}
+      ${infoRow('کد پرسنلی', esc(p.code))}
+      ${p.nationalId ? infoRow('کد ملی', esc(p.nationalId)) : ''}
+      ${p.accountNo ? infoRow('شماره حساب', esc(p.accountNo) + (p.accountBank ? ' — ' + esc(p.accountBank) : '')) : ''}
+      ${p.phone ? infoRow('موبایل', esc(p.phone)) : ''}
+    </div>
+    <div class="fv-sec">
+      <div class="fv-sec-t">📥 بستانکاری‌ها</div>
+      ${baseSalary ? creRow('حقوق پایه ماهانه', baseSalary) : ''}
+      ${r.h ? creRow('حقوق ساعتی (' + hrs(r.h) + ' ساعت × ' + money(num(p.rate)) + ')', r.base) : ''}
+      ${r.ex ? creRow('اضافه‌کاری (' + hrs(r.x) + ' ساعت)', r.ex) : ''}
+      ${bonusList.map(b => creRow('پاداش: ' + esc(b.note || 'پاداش'), num(b.amount))).join('')}
+      ${housing ? creRow('حق مسکن', housing) : ''}
+      ${food ? creRow('حق خواروبار', food) : ''}
+      ${child ? creRow('حق اولاد', child) : ''}
+      ${creManual ? creRow('سایر بستانکاری (دستی)', creManual) : ''}
+    </div>
+    <div class="fv-sec">
+      <div class="fv-sec-t">📤 بدهکاری‌ها (کسورات)</div>
+      ${insurance ? debRow('بیمه (٪' + faDig(String(p.insurancePct || 0)) + ')', insurance) : ''}
+      ${tax ? debRow('مالیات (٪' + faDig(String(p.taxPct || 0)) + ')', tax) : ''}
+      ${insDue.map(i => debRow('نسیه — فاکتور ' + esc(i.no), i.amount)).join('')}
+      ${loanRows.map(l => debRow(esc(l.label), l.amount)).join('')}
+      ${debManual ? debRow('سایر بدهکاری (دستی)', debManual) : ''}
+    </div>
+    <div class="fv-net"><span>خالص پرداختی</span><span class="num">${money(netFinal)} تومان</span></div>
+    <div class="fv-words">به حروف: ${faWords(netFinal)}</div>
+    <div class="fv-sign"><div>امضای کارمند</div><div>امضای کارفرما</div></div>
+    <div class="fv-meta">این فیش توسط «برنامه حضور غیاب» صادر شده · ${esc(p.code)}-${mk}</div>
+  </div>`;
+}
+
+/* بعد از رندر فیش، QRها ساخته شوند */
+function renderQrs(rootEl) {
+  if (typeof qrcode === 'undefined') return;
+  (rootEl || document).querySelectorAll('.fv-qr[data-qr]').forEach(el => {
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(el.getAttribute('data-qr')); qr.make();
+      el.innerHTML = qr.createSvgTag({ cellSize: 2, margin: 0 });
+      const sv = el.querySelector('svg');
+      if (sv) { sv.style.width = '64px'; sv.style.height = '64px'; }
+    } catch (e) {}
+  });
+}
+
+/* ریز روزها — فقط در چاپ/PDF */
+function payslipDaysTableHtml(mk, pid) {
+  const p = personById(pid); if (!p) return '';
+  const rec = punchesOf(mk, pid) || {};
+  const jmNum = +mk.split('-')[1];
+  const rows = Object.keys(rec).sort().map(dd => {
+    const day = rec[dd];
+    const iss = dayIssues(day).filter(x => x.type !== 'empty');
+    const pairsTxt = (day.pairs || []).map(pr => `${pr.i || '؟'} ← ${pr.o || 'ناقص'}`).join(' ، ');
+    const ds = `${mk.split('-')[0]}-${String(jmNum).padStart(2,'0')}-${dd}`;
+    return `<tr><td>${parseInt(dd)} ${JMONTHS[jmNum - 1]}</td><td>${jWeekday(ds)}</td>
+      <td>${esc(pairsTxt) || (num(day.dh) ? 'بدون تردد' : '—')}</td><td>${hrs(dayHours(day))}</td>
+      <td>${iss.length ? 'ناقص' : '✔'}</td></tr>`;
+  }).join('');
+  if (!rows) return '';
+  return `<table class="fish mt" style="width:100%">
+    <tr><th colspan="5">🗓 ریز روزهای حضور — ${esc(p.name)}</th></tr>
+    <tr><th>روز</th><th>هفته</th><th>ترددها</th><th>ساعت</th><th>وضعیت</th></tr>
+    ${rows}</table>`;
+}
+
+/* باز کردن فیش (از تب فیش یا حقوق) */
+let slipPerson = null;
+function openPayslip(pid) {
+  slipPerson = pid;
+  if (curTab !== 'payslips') { goTab('payslips'); }
+  renderSlipSheet();
+}
+function renderSlipSheet() {
+  const mk = slipMonth || payrollMonth;
+  const p = personById(slipPerson); if (!p) return;
+  openSheet(`
+    <h3>فیش ${esc(p.name)} — ${mkTitle(mk)}</h3>
+    ${extraLinesManagerHtml(mk, slipPerson)}
+    <div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipVoucherHtml(mk, slipPerson)}</div>
+    <div class="mt row">
+      <button class="btn block" onclick="pdfSlip('${slipPerson}',true)">📤 PDF</button>
+      <button class="btn sec block" onclick="printSlip('${slipPerson}')">🖨 چاپ</button>
+    </div>`);
+  renderQrs(document.getElementById('sheet'));
+}
+function slipHtmlWithManager(mk, pid) {
+  return `${extraLinesManagerHtml(mk, pid)}<div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipVoucherHtml(mk, pid)}</div>`;
+}
+function pdfSlip(pid, share) {
+  const mk = slipMonth || payrollMonth;
+  const p = personById(pid);
+  const name = `fish-${mk}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
+  setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
+  renderQrs(document.getElementById('printArea'));
+  makePdfAndShare(name, share);
+}
+function printSlip(pid) {
+  const mk = slipMonth || payrollMonth;
+  setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
+  renderQrs(document.getElementById('printArea'));
+  doPrint();
+}
+function allSlipsHtml(mk) {
+  return activeStaff().map(p => payslipVoucherHtml(mk, p.id) + '<div style="page-break-after:always;height:10px"></div>').join('');
+}
+function printAllSlips() { setPrintArea(allSlipsHtml(slipMonth || payrollMonth)); renderQrs(document.getElementById('printArea')); doPrint(); }
+function pdfAllSlips(share) {
+  const mk = slipMonth || payrollMonth;
+  setPrintArea(allSlipsHtml(mk));
+  renderQrs(document.getElementById('printArea'));
+  makePdfAndShare(`fish-all-${mk}.pdf`, share);
 }
 
 
