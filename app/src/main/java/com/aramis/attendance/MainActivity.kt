@@ -141,6 +141,15 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl("file:///android_asset/www/index.html")
     }
 
+    override fun onPause() {
+        super.onPause()
+        // بکاپ خودکار هنگام خروج از برنامه یا رفتن به پس‌زمینه
+        try {
+            web.evaluateJavascript(
+                "(function(){ try{ autoBackup(); }catch(e){} return 'done'; })()", null)
+        } catch (_: Exception) {}
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 101) {
@@ -234,6 +243,37 @@ class MainActivity : AppCompatActivity() {
                 "خطا: ${e.message}"
             }
         }
+
+        @JavascriptInterface
+        fun saveFileSilent(name: String, mime: String, base64: String): String {
+            return try {
+                val bytes = Base64.decode(base64, Base64.NO_WRAP)
+                // اول در پوشه خصوصی اپ (همیشه ممکن) و بعد در Downloads
+                val priv = File(filesDir, "backups")
+                if (!priv.exists()) priv.mkdirs()
+                FileOutputStream(File(priv, name)).use { it.write(bytes) }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    try {
+                        val values = android.content.ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, name)
+                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        uri?.let { contentResolver.openOutputStream(it)?.use { o -> o.write(bytes) } }
+                    } catch (_: Exception) {}
+                } else {
+                    val dir = getExternalFilesDir("Download") ?: filesDir
+                    FileOutputStream(File(dir, name)).use { it.write(bytes) }
+                }
+                "ok"
+            } catch (e: Exception) { "err:" + e.message }
+        }
+
+        @JavascriptInterface
+        fun listBackups(): String = try {
+            val d = File(filesDir, "backups")
+            if (d.exists()) d.listFiles()?.joinToString("|") { it.name } ?: "" else ""
+        } catch (e: Exception) { "" }
 
         @JavascriptInterface
         fun downloadAndInstall(url: String, label: String) {

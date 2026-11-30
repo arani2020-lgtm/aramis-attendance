@@ -30,7 +30,7 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/*.apk output/hoghoogh-ghiab-v2.0.0.apk
+          cp app/build/outputs/apk/debug/*.apk output/app-debug.apk
           ls -lh output/
 
       - name: Upload artifact

@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -73,11 +73,34 @@ function mkOfDate(dateStr) { const p = faDig(dateStr).trim().split(/[-\/]/); ret
 let state = load();
 function blank() {
   return { org: 'برنامه حضور غیاب', defaultRate: 0, includeNesie: true, versionData: 1,
-    personnel: [], hours: {}, punches: {}, bonuses: {}, invoices: [], exclusions: {} };
+    personnel: [], hours: {}, punches: {}, bonuses: {}, invoices: [], exclusions: {},
+    loans: [],            // v2.1: وام و مساعده
+    extraLines: {},       // v2.1: ردیف‌های دستی فیش {mk: {pid: [{id,label,amount,dir}]}}
+    theme: 'light' };
 }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(LS_KEY)); return s ? Object.assign(blank(), s) : blank(); }
-  catch (e) { return blank(); }
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_KEY));
+    if (!s) return blank();
+    // migration نسخه‌ها: فیلدهای جدید اضافه می‌شوند، داده‌های قدیمی دست‌نخورده می‌مانند
+    const st = Object.assign(blank(), s);
+    if (!Array.isArray(st.loans)) st.loans = [];
+    if (!st.extraLines || typeof st.extraLines !== 'object') st.extraLines = {};
+    st.personnel.forEach(p => {
+      if (p.phone === undefined) p.phone = '';
+      if (p.accountNo === undefined) p.accountNo = '';
+      if (p.accountBank === undefined) p.accountBank = '';
+      if (p.nationalId === undefined) p.nationalId = '';
+      if (p.baseSalary === undefined) p.baseSalary = 0;
+      if (p.housingAid === undefined) p.housingAid = 0;
+      if (p.foodAid === undefined) p.foodAid = 0;
+      if (p.childAid === undefined) p.childAid = 0;
+      if (p.insurancePct === undefined) p.insurancePct = 0;
+      if (p.taxPct === undefined) p.taxPct = 0;
+      if (p.loanInstallment === undefined) p.loanInstallment = 0;
+    });
+    return st;
+  } catch (e) { return blank(); }
 }
 function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { toast('خطا در ذخیره‌سازی: ' + e.message); } }
 const personById = id => state.personnel.find(p => p.id === id);
@@ -213,8 +236,59 @@ function render() {
 }
 
 /* ---------- dashboard ---------- */
+function monthCalendarHtml(mk) {
+  const [jy, jm] = mk.split('-').map(Number);
+  const len = jLen(jy, jm);
+  const t = todayStr();
+  const firstDow = (() => { const s = `${jy}-${String(jm).padStart(2,'0')}-01`; const w = jWeekday(s); return JWEEK.indexOf(w); })();
+  // پرسنل فعال با تردد/ساعت در این ماه
+  const worked = {}, incomplete = {};
+  for (const p of activeStaff()) {
+    const rec = punchesOf(mk, p.id) || {};
+    for (const dd of Object.keys(rec)) {
+      const day = rec[dd];
+      const h = dayHours(day);
+      const iss = dayIssues(day).filter(x => x.type !== 'empty').length;
+      if (h > 0 || iss) {
+        worked[dd] = (worked[dd] || 0) + 1;
+        if (iss) incomplete[dd] = (incomplete[dd] || 0) + 1;
+      }
+    }
+  }
+  let cells = JWEEK.map(w => `<div class="wd">${w.slice(0, 2)}</div>`).join('');
+  for (let i = 0; i < firstDow; i++) cells += '<div></div>';
+  for (let d = 1; d <= len; d++) {
+    const dd = String(d).padStart(2, '0');
+    const ds = `${jy}-${String(jm).padStart(2,'0')}-${dd}`;
+    const isToday = ds === t;
+    const dow = jWeekday(ds);
+    const w = worked[dd] || 0, inc = incomplete[dd] || 0;
+    let cls = 'cal-d', tip = '';
+    if (isToday) cls += ' today';
+    if (w) { cls += ' worked'; tip = `${money(w)} نفر حاضر`; }
+    if (inc) { cls += ' incomplete'; tip = `${money(inc)} ناقص`; }
+    if (dow === 'جمعه') cls += ' holiday';
+    cells += `<div class="${cls}" title="${tip}">${money(d)}${w ? '<span class="dot"></span>' : ''}</div>`;
+  }
+  return `
+  <div class="cal">
+    <div class="cal-head">
+      <button class="btn sm sec" onclick="dashShift(-1)">‹</button>
+      <b>📅 ${mkTitle(mk)}</b>
+      <button class="btn sm sec" onclick="dashShift(1)">›</button>
+    </div>
+    <div class="cal-grid">${cells}</div>
+    <div class="cal-legend">
+      <span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>روزهای دارای حضور</span>
+      <span><i style="border:1.5px dashed var(--bad);background:none"></i>تردد ناقص</span>
+      <span><i style="background:var(--acc)"></i>امروز</span>
+    </div>
+  </div>`;
+}
+let dashMonth = null;
+function dashShift(d) { dashMonth = mkShift(dashMonth || curMonth(), d); render(); }
 function renderDash(v) {
-  const m = curMonth();
+  const m = dashMonth || curMonth();
   const rows = payrollRows(m);
   const totH = rows.reduce((s, r) => s + r.h, 0);
   const totNet = rows.reduce((s, r) => s + r.net, 0);
@@ -222,8 +296,9 @@ function renderDash(v) {
   const openIns = state.invoices.reduce((s, inv) => s + (inv.installments || []).filter(i => !i.paid).length, 0);
   const t = todayStr();
   v.innerHTML = `
+  ${monthCalendarHtml(m)}
   <div class="card">
-    <h3>${mkTitle(m)} <span class="pill acc">ماه جاری</span></h3>
+    <h3>${mkTitle(m)}${(m === curMonth()) ? ' <span class="pill acc">ماه جاری</span>' : ''}</h3>
     <div class="stats">
       <div class="stat"><div class="l">پرسنل فعال</div><div class="v">${money(activeStaff().length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
       <div class="stat"><div class="l">مجموع ساعت ثبت‌شده</div><div class="v">${hrs(totH)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
@@ -259,10 +334,9 @@ function renderStaff(v) {
     <label class="fl">نام و نام خانوادگی</label>
     <input id="stName" placeholder="مثلاً علی محمدی" style="font-size:1rem;padding:.7rem .8rem">
     <div class="frow mt">
-      <div><label class="fl">کد پرسنلی</label><input id="stCode" inputmode="numeric" placeholder="مثلاً ۱۰۱" style="font-size:1rem;padding:.65rem .8rem"></div>
-      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="stRate" inputmode="numeric" placeholder="مثلاً ۱۰۰٬۰۰۰" style="font-size:1rem;padding:.65rem .8rem"></div>
+      <div><label class="fl">کد پرسنلی (اختیاری)</label><input id="stCode" inputmode="numeric" placeholder="خودکار"></div>
+      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="stRate" inputmode="numeric" placeholder="پیش‌فرض"></div>
     </div>
-    <div class="muted mt" style="font-size:.72rem">💡 فقط نام کافیه — کد و نرخ اختیاری‌اند؛ کد رو خودکار می‌سازیم و نرخ پیش‌فرض از تنظیمات میاد.</div>
     <div class="mt"><button class="btn block" onclick="addStaff()">➕ افزودن به فهرست</button></div>
   </div>
   <div class="card">
@@ -300,12 +374,36 @@ function addStaff() {
 function editStaff(id) {
   const p = personById(id); if (!p) return;
   openSheet(`
-    <h3>ویرایش پرسنل</h3>
+    <h3>ویرایش پرسنل — ${esc(p.name)}</h3>
     <label class="fl">نام</label><input id="eName" value="${esc(p.name)}">
-    <label class="fl">نرخ ساعتی (تومان)</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric">
-    <label class="fl">کد پرسنلی</label><input id="eCode" value="${esc(p.code)}">
+    <div class="frow">
+      <div><label class="fl">کد پرسنلی</label><input id="eCode" value="${esc(p.code)}"></div>
+      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric"></div>
+    </div>
+    <h3 class="mt">اطلاعات تماس و بانکی</h3>
+    <div class="frow">
+      <div><label class="fl">شماره موبایل</label><input id="ePhone" value="${esc(p.phone || '')}" inputmode="tel" placeholder="09xx..."></div>
+      <div><label class="fl">کد ملی</label><input id="eNid" value="${esc(p.nationalId || '')}" inputmode="numeric"></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">شماره حساب</label><input id="eAcc" value="${esc(p.accountNo || '')}" inputmode="numeric"></div>
+      <div><label class="fl">بانک</label><input id="eBank" value="${esc(p.accountBank || '')}" placeholder="مثلاً ملت"></div>
+    </div>
+    <h3 class="mt">اطلاعات حقوقی (مبنای ماهانه)</h3>
+    <div class="frow">
+      <div><label class="fl">حقوق پایه (تومان)</label><input id="eBase" inputmode="numeric" value="${faDig(String(p.baseSalary || 0))}"></div>
+      <div><label class="fl">حق مسکن</label><input id="eHouse" inputmode="numeric" value="${faDig(String(p.housingAid || 0))}"></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">حق خواروبار</label><input id="eFood" inputmode="numeric" value="${faDig(String(p.foodAid || 0))}"></div>
+      <div><label class="fl">حق اولاد</label><input id="eChild" inputmode="numeric" value="${faDig(String(p.childAid || 0))}"></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">بیمه (٪ از حقوق پایه)</label><input id="eIns" inputmode="decimal" value="${faDig(String(p.insurancePct || 0))}"></div>
+      <div><label class="fl">مالیات (٪)</label><input id="eTax" inputmode="decimal" value="${faDig(String(p.taxPct || 0))}"></div>
+    </div>
     <div class="mt row">
-      <button class="btn block" onclick="saveStaff('${id}')">ذخیره</button>
+      <button class="btn block" onclick="saveStaff('${id}')">💾 ذخیره</button>
       <button class="btn sec block" onclick="toggleStaff('${id}')">${p.active !== false ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>
     </div>`);
 }
@@ -316,6 +414,16 @@ function saveStaff(id) {
   if (other && other.id !== id) return toast('این کد برای پرسنل دیگری ثبت شده');
   p.code = code || p.code; p.name = document.getElementById('eName').value.trim() || p.name;
   p.rate = num(document.getElementById('eRate').value);
+  p.phone = document.getElementById('ePhone').value.trim();
+  p.nationalId = faDig(document.getElementById('eNid').value.trim());
+  p.accountNo = faDig(document.getElementById('eAcc').value.trim());
+  p.accountBank = document.getElementById('eBank').value.trim();
+  p.baseSalary = num(document.getElementById('eBase').value);
+  p.housingAid = num(document.getElementById('eHouse').value);
+  p.foodAid = num(document.getElementById('eFood').value);
+  p.childAid = num(document.getElementById('eChild').value);
+  p.insurancePct = num(document.getElementById('eIns').value);
+  p.taxPct = num(document.getElementById('eTax').value);
   save(); closeModal(); render(); toast('ذخیره شد ✔');
 }
 function toggleStaff(id) { const p = personById(id); p.active = p.active === false; save(); closeModal(); render(); }
@@ -903,12 +1011,14 @@ function applyImport() {
 /* ---------- nesie ---------- */
 function renderNesie(v) {
   const persons = state.personnel;
+  const loansHtml = loanListHtml();
   const chips = `<div class="chips">
     <button class="chip ${nesieFilter === 'all' ? 'on' : ''}" onclick="nesieFilter='all';render()">همه</button>
     ${persons.map(p => `<button class="chip ${nesieFilter === p.id ? 'on' : ''}" onclick="nesieFilter='${p.id}';render()">${esc(p.name)}</button>`).join('')}
   </div>`;
   const invs = state.invoices.filter(i => nesieFilter === 'all' || i.pid === nesieFilter);
   v.innerHTML = `
+  ${loansHtml}
   <div class="card">
     <h3>فاکتور نسیه جدید</h3>
     <label class="fl">پرسنل</label>
@@ -1022,10 +1132,11 @@ function renderPayroll(v) {
   ${rows.length === 0 ? `<div class="card"><div class="empty">پرسنل فعالی نیست.</div></div>` : `
   <div class="card"><div class="scroll"><table>
     <tr><th>نام</th><th>ساعت</th><th>نرخ</th><th>پایه</th><th>اضافه‌کاری</th><th>پاداش</th><th>کسر نسیه</th><th>خالص</th><th>فیش</th></tr>
-    ${rows.map(r => `
-      <tr>
+    ${rows.map(r => {
+      const hp = Math.min(100, Math.round((r.h / Math.max(1, 192)) * 100));
+      return `<tr>
         <td>${esc(r.p.name)}</td>
-        <td><input inputmode="decimal" style="width:4.4rem" value="${r.h ? faDig(String(r.h)) : ''}" placeholder="0" onchange="setHours('${m}','${r.p.id}',this.value)"></td>
+        <td class="hcell"><div class="hv">${r.h ? hrs(r.h) : '—'}</div><div class="hbar"><div style="width:${hp}%"></div></div><div class="hl">از ۱۹۲ ساعت</div></td>
         <td><input inputmode="numeric" style="width:5.4rem" value="${faDig(String(r.p.rate))}" onchange="setRate('${r.p.id}',this.value)"></td>
         <td class="num">${money(r.base)}</td>
         <td class="num">${r.ex ? money(r.ex) : '—'}</td>
@@ -1033,7 +1144,7 @@ function renderPayroll(v) {
         <td>${state.includeNesie ? `<label style="display:flex;align-items:center;gap:.3rem"><input type="checkbox" ${r.ne ? 'checked' : ''} onchange="toggleExcl('${m}','${r.p.id}',this.checked)" style="width:auto"> ${r.ne ? '<span class="num">' + money(r.ne) + '</span>' : '—'}</label>` : '<span class="muted">غیرفعال</span>'}</td>
         <td class="num" style="color:var(--ok);font-weight:800">${money(r.net)}</td>
         <td><button class="btn sm sec" onclick="openPayslip('${r.p.id}')" title="فیش حقوقی">🧾</button></td>
-      </tr>`).join('')}
+      </tr>`; }).join('')}
     <tr style="font-weight:800;background:rgba(124,92,252,.08)">
       <td>جمع</td><td class="num">${hrs(T('h'))}</td><td></td>
       <td class="num">${money(T('base'))}</td><td class="num">${money(T('ex'))}</td>
@@ -1095,6 +1206,23 @@ function payslipHtml(mk, pid) {
     for (const ins of (inv.installments || [])) if (ins.month === mk)
       insDue.push({ amount: num(ins.amount), paid: !!ins.paid, no: inv.no || '—', note: inv.note || '' });
   }
+  // وام/مساعده این ماه (هر قسطِ وام که در این ماه سررسید دارد و پرداخت نشده)
+  const loanRows = [];
+  for (const ln of (state.loans || [])) {
+    if (ln.pid !== pid) continue;
+    for (const ins of (ln.installments || [])) if (ins.month === mk && !ins.paid)
+      loanRows.push({ label: (ln.kind === 'loan' ? 'قسط وام' : 'قسط مساعده') + (ln.title ? ' — ' + ln.title : ''), amount: num(ins.amount) });
+  }
+  // ردیف‌های دستی بدهکار/بستانکار
+  const xl = ((state.extraLines[mk] || {})[pid]) || [];
+  const debManual = xl.filter(x => x.dir === 'deb').reduce((s, x) => s + num(x.amount), 0);
+  const creManual = xl.filter(x => x.dir === 'cre').reduce((s, x) => s + num(x.amount), 0);
+  const baseSalary = num(p.baseSalary), housing = num(p.housingAid), food = num(p.foodAid), child = num(p.childAid);
+  const insurance = Math.round(baseSalary * num(p.insurancePct) / 100);
+  const tax = Math.round(baseSalary * num(p.taxPct) / 100);
+  const gross = baseSalary + r.base + r.ex + r.bo + housing + food + child + creManual;
+  const deductions = insurance + tax + r.ne + loanRows.reduce((s, l) => s + l.amount, 0) + debManual;
+  const netFinal = gross - deductions;
   const jmNum = +mk.split('-')[1];
   const days = [];
   for (let d = 1; d <= jLen(+mk.split('-')[0], jmNum); d++) {
@@ -1103,37 +1231,123 @@ function payslipHtml(mk, pid) {
     if (day && (dayIssues(day).some(x => x.type !== 'empty') || num(day.dh) > 0)) days.push(d);
   }
   const sline = (l, v, cls) => `<tr><td class="fl">${l}</td><td class="fv ${cls || ''}">${v}</td></tr>`;
+  const rowD = (l, v) => `<tr><td class="fl">${l}</td><td class="fv num" style="color:var(--bad)">${money(v)}</td></tr>`;
+  const rowC = (l, v) => `<tr><td class="fl">${l}</td><td class="fv num" style="color:var(--ok)">${money(v)}</td></tr>`;
   return `
-  <div class="ptitle">فیش حقوق</div>
-  <div class="psub">${esc(state.org)} · ${mkTitle(mk)} · تاریخ صدور: ${todayStr()}</div>
+  <div class="ptitle">فیش حقوق — ${esc(p.name)}</div>
+  <div class="psub">${esc(state.org)} · ${mkTitle(mk)} · کد پرسنلی: ${esc(p.code)} · صدور: ${todayStr()}</div>
   <table class="fish">
-    <tr><td class="fl">نام و کد پرسنلی</td><td class="fv" colspan="3"><b>${esc(p.name)}</b> — کد ${esc(p.code)}</td></tr>
-    ${sline('نرخ ساعتی', money(num(p.rate)) + ' تومان')}
-    ${sline('ساعت کارکرد (مؤثر)', hrs(r.h) + ' ساعت' + (num(hr.manual) > 0 ? ' (دستی)' : (T.trips ? ` — از ${money(T.trips)} رفت‌وبرگشت در ${money(T.days)} روز` : '')))}
-    ${r.x ? sline('اضافه‌کاری', hrs(r.x) + ' ساعت × ' + money(num(p.rate)) + ' = ' + money(r.ex) + ' تومان') : ''}
-    ${sline('حقوق پایه', money(r.base) + ' تومان')}
-    ${bonusList.length ? sline('پاداش‌ها', bonusList.map(b => esc(b.note || 'پاداش') + ': ' + money(num(b.amount))).join(' · ') + ' — جمع ' + money(r.bo) + ' تومان') : ''}
-    ${insDue.length ? sline('کسر نسیهٔ این ماه', insDue.map(i => `فاکتور ${esc(i.no)}${i.note ? ' (' + esc(i.note) + ')' : ''} — ${money(i.amount)} ت ${i.paid ? '<span style="color:#166534">پرداخت‌شده</span>' : '<span style="color:#991B1B">پرداخت‌نشده</span>'}`).join(' · ') + ' — جمع کسر ' + money(r.ne) + ' تومان') : ''}
-    ${sline('<b>خالص پرداختی</b>', '<b>' + money(r.net) + ' تومان</b>', 'net')}
-    ${sline('مبلغ به حروف', faWords(r.net))}
+    <tr><th colspan="2">📌 مشخصات</th></tr>
+    ${sline('کد ملی', esc(p.nationalId || '—'))}
+    ${sline('موبایل', esc(p.phone || '—'))}
+    ${sline('شماره حساب', esc(p.accountNo || '—') + (p.accountBank ? ' — بانک ' + esc(p.accountBank) : ''))}
+    <tr><th colspan="2">📥 بستانکاری‌ها (مزایا)</th></tr>
+    ${baseSalary ? rowC('حقوق پایه ماهانه', baseSalary) : ''}
+    ${r.h ? rowC('حقوق ساعتی (' + hrs(r.h) + ' ساعت × ' + money(num(p.rate)) + ')', r.base) : ''}
+    ${r.ex ? rowC('اضافه‌کاری (' + hrs(r.x) + ' ساعت)', r.ex) : ''}
+    ${bonusList.length ? rowC('پاداش: ' + bonusList.map(b => esc(b.note || 'پاداش')).join('، '), r.bo) : ''}
+    ${housing ? rowC('حق مسکن', housing) : ''}
+    ${food ? rowC('حق خواروبار', food) : ''}
+    ${child ? rowC('حق اولاد', child) : ''}
+    ${creManual ? rowC('سایر بستانکاری (دستی)', creManual) : ''}
+    <tr><th colspan="2">📤 بدهکاری‌ها (کسورات)</th></tr>
+    ${insurance ? rowD('بیمه (' + faDig(String(p.insurancePct || 0)) + '٪)', insurance) : ''}
+    ${tax ? rowD('مالیات (' + faDig(String(p.taxPct || 0)) + '٪)', tax) : ''}
+    ${insDue.length ? rowD('نسیه: ' + insDue.map(i => 'فاکتور ' + esc(i.no)).join('، '), r.ne) : ''}
+    ${loanRows.map(l => rowD(esc(l.label), l.amount)).join('')}
+    ${debManual ? rowD('سایر بدهکاری (دستی)', debManual) : ''}
+    <tr><th colspan="2">🧮 محاسبه نهایی</th></tr>
+    ${sline('جمع بستانکاری‌ها', '<b>' + money(gross) + ' تومان</b>')}
+    ${sline('جمع بدهکاری‌ها', '<b style="color:var(--bad)">' + money(deductions) + ' تومان</b>')}
+    ${sline('<b>خالص پرداختی</b>', '<b>' + money(netFinal) + ' تومان</b>', 'net')}
+    ${sline('مبلغ به حروف', faWords(netFinal))}
   </table>
+  ${days.length ? `
   <table class="fish mt">
-    <tr><th colspan="4">ریز روزهای حضور</th></tr>
+    <tr><th colspan="4">🗓 ریز روزهای حضور</th></tr>
     <tr><th>روز</th><th>ترددها (ورود ← خروج)</th><th>ساعت</th><th>وضعیت</th></tr>
-    ${days.length ? days.map(d => {
+    ${days.map(d => {
       const dd = String(d).padStart(2, '0');
       const day = punchesOf(mk, pid)[dd];
       const iss = dayIssues(day).filter(x => x.type !== 'empty');
       const pairsTxt = (day.pairs || []).map(pr => `${pr.i || '؟'} ← ${pr.o || 'ناقص'}`).join(' ، ');
       return `<tr><td>${d} ${JMONTHS[jmNum - 1]}</td><td>${esc(pairsTxt) || (num(day.dh) ? 'بدون تردد: ' + hrs(num(day.dh)) + ' ساعت' : '—')}</td>
         <td>${hrs(dayHours(day))}</td><td>${iss.length ? 'ناقص' : '✔'}</td></tr>`;
-    }).join('') : '<tr><td colspan="4" style="text-align:center">بدون ریز تردد</td></tr>'}
+    }).join('')}
     <tr><th colspan="2">جمع</th><th>${hrs(r.h)}</th><th>${T.incomplete ? money(T.incomplete) + ' ناقص' : '✔'}</th></tr>
-  </table>
+  </table>` : ''}
   <div class="fish-sign">
     <div>امضای کارمند</div><div>امضای کارفرما</div>
   </div>
   <div class="pfoot">برنامه حضور غیاب</div>`;
+}
+
+/* فیش تکی: انتخاب پرسنل */
+let slipPerson = null;
+function openPayslip(pid) {
+  slipPerson = pid;
+  renderPayslipSheet();
+}
+function renderPayslipSheet() {
+  const mk = payrollMonth;
+  const persons = activeStaff();
+  const pid = slipPerson || (persons[0] && persons[0].id);
+  const p = personById(pid); if (!p) return toast('پرسنلی نیست');
+  openSheet(`
+    <h3>🧾 فیش حقوق — ${mkTitle(mk)}</h3>
+    <label class="fl">انتخاب پرسنل</label>
+    <select id="slipSel" onchange="slipPerson=this.value;renderPayslipSheet()">${persons.map(x => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${esc(x.name)} (کد ${esc(x.code)})</option>`).join('')}</select>
+    ${extraLinesManagerHtml(mk, pid)}
+    <div class="scroll mt" style="max-height:52vh;overflow:auto">${payslipHtml(mk, pid)}</div>
+    <div class="mt row">
+      <button class="btn block" onclick="pdfPayslip('${pid}',true)">📤 PDF</button>
+      <button class="btn sec block" onclick="printPayslip('${pid}')">🖨 چاپ</button>
+    </div>`);
+}
+function payslipPdfName(pid) {
+  const p = personById(pid);
+  return `payslip-${payrollMonth}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
+}
+function pdfPayslip(pid, share) {
+  setPrintArea(payslipHtml(payrollMonth, pid));
+  makePdfAndShare(payslipPdfName(pid), share);
+}
+function printPayslip(pid) { setPrintArea(payslipHtml(payrollMonth, pid)); doPrint(); }
+
+/* ردیف‌های دستی بدهکار/بستانکار فیش */
+function addExtraLine(mk, pid, dir) {
+  openSheet(`
+    <h3>${dir === 'deb' ? '📤 ردیف بدهکار (کسر)' : '📥 ردیف بستانکار (اضافه)'} — ${esc((personById(pid) || {}).name || '')}</h3>
+    <label class="fl">عنوان ردیف</label><input id="xlLabel" placeholder="مثلاً هزینه سرویس، عیدی، کارکرد اضافه...">
+    <label class="fl">مبلغ (تومان)</label><input id="xlAmount" inputmode="numeric" placeholder="۵۰۰٬۰۰۰">
+    <div class="mt"><button class="btn block" onclick="saveExtraLine('${mk}','${pid}','${dir}')">✔ ثبت</button></div>`);
+}
+function saveExtraLine(mk, pid, dir) {
+  const label = document.getElementById('xlLabel').value.trim() || (dir === 'deb' ? 'بدهکار' : 'بستانکار');
+  const amount = num(document.getElementById('xlAmount').value);
+  if (amount <= 0) return toast('مبلغ را وارد کن');
+  if (!state.extraLines[mk]) state.extraLines[mk] = {};
+  if (!state.extraLines[mk][pid]) state.extraLines[mk][pid] = [];
+  state.extraLines[mk][pid].push({ id: uid(), label, amount, dir });
+  save(); closeModal(); renderPayslipSheet(); toast('ردیف ثبت شد ✔');
+}
+function delExtraLine(mk, pid, id) {
+  if (!state.extraLines[mk] || !state.extraLines[mk][pid]) return;
+  state.extraLines[mk][pid] = state.extraLines[mk][pid].filter(x => x.id !== id);
+  save(); renderPayslipSheet();
+}
+/* در فیش تکی، بخش مدیریت ردیف‌ها: */
+function extraLinesManagerHtml(mk, pid) {
+  const xl = ((state.extraLines[mk] || {})[pid]) || [];
+  if (!xl.length) return '';
+  return `<div class="mt"><h3>ردیف‌های دستی این ماه</h3>` + xl.map(x => `
+    <div class="dline"><span class="tag ${x.dir}">${x.dir === 'deb' ? 'بدهکار' : 'بستانکار'}</span>
+      <span style="flex:1">${esc(x.label)}</span><span class="num">${money(num(x.amount))} ت</span>
+      <button class="delbtn" onclick="delExtraLine('${mk}','${pid}','${x.id}')">✕</button></div>`).join('') + `
+    <div class="row mt">
+      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','deb')">➕ بدهکار</button>
+      <button class="btn sm sec block" onclick="addExtraLine('${mk}','${pid}','cre')">➕ بستانکار</button>
+    </div></div>`;
 }
 
 /* مبلغ به حروف فارسی */
@@ -1184,6 +1398,98 @@ function pdfPayslip(pid, share) {
   makePdfAndShare(payslipPdfName(pid), share);
 }
 function printPayslip(pid) { setPrintArea(payslipHtml(payrollMonth, pid)); doPrint(); }
+
+
+/* ---------- v2.1: وام و مساعده ---------- */
+function addLoan(kind) {
+  const persons = state.personnel;
+  if (!persons.length) return toast('اول پرسنل اضافه کن');
+  openSheet(`
+    <h3>${kind === 'loan' ? '🏦 وام جدید' : '💵 مساعده جدید'}</h3>
+    <label class="fl">پرسنل</label>
+    <select id="lnPerson">${persons.map(p => `<option value="${p.id}">${esc(p.name)} (کد ${esc(p.code)})</option>`).join('')}</select>
+    <label class="fl">عنوان/شرح</label><input id="lnTitle" placeholder="مثلاً وام ضروری، مساعده عیدی">
+    <div class="frow">
+      <div><label class="fl">مبلغ کل (تومان)</label><input id="lnAmount" inputmode="numeric"></div>
+      <div><label class="fl">تعداد اقساط</label><input id="lnCount" inputmode="numeric" value="6"></div>
+    </div>
+    <label class="fl">شروع کسر از ماه (شمسی)</label><input id="lnStart" value="${curMonth()}" placeholder="${curMonth()}">
+    <div class="mt"><button class="btn block" onclick="saveLoan('${kind}')">✔ ثبت</button></div>`);
+}
+function saveLoan(kind) {
+  const pid = document.getElementById('lnPerson').value;
+  const title = document.getElementById('lnTitle').value.trim();
+  const amount = num(document.getElementById('lnAmount').value);
+  const n = Math.max(1, Math.round(num(document.getElementById('lnCount').value)));
+  const startMk = faDig(document.getElementById('lnStart').value.trim());
+  if (!/^\d{4}-\d{1,2}$/.test(startMk)) return toast('ماه شروع را مثل ' + curMonth() + ' وارد کن');
+  if (amount <= 0) return toast('مبلغ را وارد کن');
+  const each = Math.floor(amount / n);
+  const installments = nextMonths(startMk, n).map((m, i) => ({ month: m, amount: i === n - 1 ? amount - each * (n - 1) : each, paid: false }));
+  state.loans.push({ id: uid(), pid, kind, title, amount, installments });
+  save(); closeModal(); render(); toast('ثبت شد ✔');
+}
+function loanListHtml() {
+  const loans = state.loans || [];
+  if (!loans.length) return '';
+  return `<div class="card">
+    <h3>🏦 وام و مساعده <span class="pill">${money(loans.length)} مورد</span>
+      <span style="display:flex;gap:.3rem">
+        <button class="btn sm sec" onclick="addLoan('loan')">➕ وام</button>
+        <button class="btn sm sec" onclick="addLoan('adv')">➕ مساعده</button>
+      </span></h3>
+    ${loans.map(ln => {
+      const p = personById(ln.pid) || { name: '—' };
+      const paid = (ln.installments || []).filter(i => i.paid).reduce((s, i) => s + num(i.amount), 0);
+      const left = num(ln.amount) - paid;
+      return `<div class="card" style="background:var(--card2);margin:.5rem 0">
+        <div class="sline"><b>${ln.kind === 'loan' ? '🏦' : '💵'} ${esc(ln.title || (ln.kind === 'loan' ? 'وام' : 'مساعده'))} — ${esc(p.name)}</b>
+          <span class="num">${money(num(ln.amount))} ت</span></div>
+        <div class="sline"><span class="muted">${money((ln.installments || []).length)} قسط · مانده</span>
+          <span class="num" style="color:var(--warn)">${money(left)} ت</span></div>
+        <div class="mt row">
+          <button class="btn sm sec block" onclick="viewLoan('${ln.id}')">اقساط</button>
+          <button class="btn sm bad" onclick="delLoan('${ln.id}')">🗑</button>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+function viewLoan(id) {
+  const ln = state.loans.find(x => x.id === id); if (!ln) return;
+  const p = personById(ln.pid) || { name: '—' };
+  openSheet(`
+    <h3>${ln.kind === 'loan' ? '🏦 وام' : '💵 مساعده'} ${esc(ln.title || '')} — ${esc(p.name)}</h3>
+    <div class="sline"><span>مبلغ کل</span><span class="num">${money(num(ln.amount))} ت</span></div>
+    ${(ln.installments || []).map((ins, i) => `
+      <div class="sline"><span>${mkTitle(ins.month)}</span><span class="num">${money(num(ins.amount))} ت</span>
+        <button class="btn sm ${ins.paid ? 'ok' : 'sec'}" onclick="toggleLoanPaid('${id}',${i})">${ins.paid ? '✔ کسر شد' : 'پرداخت نشده'}</button>
+      </div>`).join('')}
+    <div class="mt"><button class="btn sec block" onclick="closeModal()">بستن</button></div>`);
+}
+function toggleLoanPaid(id, i) {
+  const ln = state.loans.find(x => x.id === id); if (!ln) return;
+  ln.installments[i].paid = !ln.installments[i].paid;
+  save(); viewLoan(id); if (curTab !== 'nesie') render();
+}
+function delLoan(id) {
+  if (!confirm('حذف این وام/مساعده و اقساطش؟')) return;
+  state.loans = state.loans.filter(x => x.id !== id);
+  save(); render();
+}
+
+/* ---------- v2.1: بکاپ خودکار ---------- */
+function autoBackup() {
+  try {
+    const name = `auto-backup-${todayStr()}.json`;
+    const js = JSON.stringify(state);
+    if (window.Aramis && Aramis.saveFileSilent) { Aramis.saveFileSilent(name, 'application/json', b64of(js)); return; }
+    if (window.Aramis && Aramis.saveFile) { Aramis.saveFile(name, 'application/json', b64of(js)); return; }
+    // مرورگر: در localStorage جدا ذخیره می‌شود (حداقل یک نسخه امن)
+    try { localStorage.setItem(LS_KEY + '_auto', js); } catch (e) {}
+  } catch (e) {}
+}
+
 
 /* ---------- report / csv / backup ---------- */
 function printPayroll() {
@@ -1372,6 +1678,8 @@ function toast(m) {
   t.textContent = m; t.style.opacity = 1;
   clearTimeout(t.__h); t.__h = setTimeout(() => t.style.opacity = 0, 2200);
 }
+window.addEventListener('pagehide', () => autoBackup());
+window.addEventListener('beforeunload', () => autoBackup());
 window.addEventListener('load', () => {
   document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.remove('on'));
