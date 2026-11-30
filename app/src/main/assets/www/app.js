@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.6.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -16,8 +16,11 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 function parseHM(v) {
   const s = faDig(String(v ?? '')).trim();
   if (!s) return 0;
-  if (s.includes(':')) { const [h, m] = s.split(':'); return num(h) + num(m || 0) / 60; }
-  return num(s);
+  // الگوی ساعت در هر جای متن (مثل «مرخصی ۸:۰۰» یا «8») پیدا شود
+  const tm = s.match(/(\d{1,3}):(\d{2})/);
+  if (tm) return num(tm[1]) + num(tm[2]) / 60;
+  const nm = s.match(/[\d.]+/);
+  return nm ? num(nm[0]) : 0;
 }
 function b64of(str) { return btoa(unescape(encodeURIComponent(str))); }
 function cmpVer(a, b) {
@@ -167,7 +170,7 @@ function dayIssues(day) {
     else if ((hasI || hasO) && (a === null || b === null)) out.push({ type: 'badtime', idx });
     else if (a !== null && b !== null && b <= a) out.push({ type: 'zero', idx });
   });
-  if (!ps.length && !num(day && day.dh)) out.push({ type: 'empty' });
+  if (!ps.length && !num(day && day.dh) && !(day && day.lv)) out.push({ type: 'empty' });
   return out;
 }
 function punchesOf(mk, pid) { return (state.punches[mk] && state.punches[mk][pid]) || null; }
@@ -178,7 +181,7 @@ function ensurePunchRec(mk, pid) {
 }
 function monthPunchTotals(mk, pid) {
   const rec = punchesOf(mk, pid);
-  let total = 0, days = 0, incomplete = 0, trips = 0;
+  let total = 0, days = 0, incomplete = 0, trips = 0, leaves = 0;
   if (rec) for (const dd of Object.keys(rec)) {
     const day = rec[dd];
     const iss = dayIssues(day);
@@ -186,9 +189,10 @@ function monthPunchTotals(mk, pid) {
     if (real) incomplete++;
     trips += (day.pairs || []).length;
     total += dayHours(day);
+    if (day.lv) leaves++;
     days++;
   }
-  return { total: Math.round(total * 100) / 100, days, incomplete, trips };
+  return { total: Math.round(total * 100) / 100, days, incomplete, trips, leaves };
 }
 function effHours(m, pid) {
   const h = hoursRec(m, pid);
@@ -214,7 +218,7 @@ function nesieExcluded(m, pid) { return !!(state.exclusions[m] && state.exclusio
 function payrollRows(m) {
   return activeStaff().map(p => {
     const h = effHours(m, p.id), x = extraHrs(m, p.id);
-    const base = h * num(p.rate), ex = x * num(p.rate);
+    const base = Math.round(h * num(p.rate)), ex = Math.round(x * num(p.rate));
     const bo = bonusSum(m, p.id);
     const ne = nesieExcluded(m, p.id) ? 0 : nesieDue(m, p.id);
     return { p, h, x, base, ex, bo, ne, net: base + ex + bo - ne };
@@ -492,6 +496,7 @@ function renderMonthList(v) {
         ${ic}
         <div class="nm"><b>${esc(r.p.name)}</b><span>کد ${esc(r.p.code)} · ${money(r.t.trips)} رفت‌وبرگشت</span></div>
         ${r.t.incomplete ? `<span class="badge-warn">${money(r.t.incomplete)} ناقص</span>` : ''}
+        ${(r.t.leaves || 0) ? `<span class="badge-leave">${money(r.t.leaves)} مرخصی</span>` : ''}
         <div class="tot">${hrs(eff)}<small>ساعت · ${money(r.t.days)} روز</small></div>
         <span style="color:var(--mut)">‹</span>
       </div>`;
@@ -525,6 +530,7 @@ function renderPersonMonth(v, pid) {
       <div class="stat"><div class="l">روزهای حضور</div><div class="v" id="liveDays">${money(T.days)}</div></div>
       <div class="stat"><div class="l">رفت‌وبرگشت‌ها</div><div class="v" id="liveTrips">${money(T.trips)}</div></div>
       <div class="stat"><div class="l">روزهای ناقص</div><div class="v" id="liveInc" style="color:${T.incomplete ? 'var(--warn)' : 'var(--ok)'}">${money(T.incomplete)}</div></div>
+      <div class="stat"><div class="l">روزهای مرخصی</div><div class="v" id="liveLv" style="color:#3b82f6">${money(T.leaves || 0)}</div></div>
     </div>
     <div class="mt row">
       <button class="btn sec block" onclick="printPersonMonth()">🖨 چاپ این فرد</button>
@@ -554,6 +560,19 @@ function renderPersonMonth(v, pid) {
     <div class="muted mt">ساعت مؤثر در حقوق: <b class="num">${hrs(effHours(m, pid))}</b> × نرخ ساعتی <span class="num">${money(num(p.rate))}</span> تومان</div>
   </div>`;
 }
+function dayStatusHtml(iss, lv, lvh) {
+  const lvBadge = ` <span class="badge-leave">🌴 مرخصی${num(lvh) ? ' ' + hrs(lvh) : ''}</span>`;
+  if (iss.length) return `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` + (lv ? lvBadge : '');
+  if (lv) return `<span class="badge-leave">🌴 مرخصی${num(lvh) ? ' ' + hrs(lvh) : ''}</span>`;
+  return `<span class="badge-ok">✔ کامل</span>`;
+}
+function setLvLive(pid, dd, inp) {
+  const rec = punchesOf(hoursMonth, pid); if (!rec || !rec[dd]) return;
+  const v = num(inp.value);
+  rec[dd].lvh = v > 0 ? v : 0;
+  rec[dd].lv = v > 0;
+  save(); liveRefresh(pid, dd);
+}
 function cardexRow(pid, dd, day, jy, jm) {
   const d = parseInt(dd);
   const iss = dayIssues(day).filter(x => x.type !== 'empty');
@@ -566,7 +585,8 @@ function cardexRow(pid, dd, day, jy, jm) {
       <input type="time" value="${esc(pr.o || '')}" class="${iss.some(x => (x.type === 'noout' || x.type === 'badtime' || x.type === 'zero') && x.idx === idx) ? 'miss' : ''}" oninput="setPairLive('${pid}','${dd}',${idx},'o',this.value)" title="خروج">
       <button class="delbtn" onclick="delPair('${pid}','${dd}',${idx})" title="حذف">✕</button>
     </div>`).join('');
-  const okCls = (!iss.length && h > 0) ? 'ok-row' : '';
+  const lv = !!day.lv;
+  const okCls = (!iss.length && (h > 0 || lv)) ? (lv ? 'lv-row' : 'ok-row') : '';
   return `<tr class="${iss.length ? 'inc' : okCls}" id="cr-${dd}">
     <td class="cday">${d}<small>${JMONTHS[jm - 1]}</small><small class="muted">${jWeekday(dateStr)}</small>
       <button class="delbtn" onclick="delDay('${pid}','${dd}')" title="حذف روز">🗑</button></td>
@@ -575,9 +595,11 @@ function cardexRow(pid, dd, day, jy, jm) {
       ${(day.pairs || []).length < MAX_PAIRS ? `<button class="btn sm sec" onclick="addPair('${pid}','${dd}')">➕ رفت‌وبرگشت</button>` : ''}
       <div class="pairline"><span class="muted" style="font-size:.68rem">بدون تردد:</span>
         <input class="dh-in" inputmode="decimal" value="${faDig(String(day.dh ?? ''))}" oninput="setDhLive('${pid}','${dd}',this.value)" placeholder="۸"></div>
+      <div class=\"pairline\"><span class=\"muted\" style=\"font-size:.68rem\">مرخصی:</span>
+        <input class=\"dh-in\" inputmode=\"decimal\" value=\"${faDig(String(day.lvh ?? ''))}\" oninput=\"setLvLive('${pid}','${dd}',this)\" placeholder=\"—\"></div>
     </td>
     <td class="chrs" id="crh-${dd}">${hrs(h)}</td>
-    <td class="cst" id="crs-${dd}">${iss.length ? `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` : `<span class="badge-ok">✔ کامل</span>`}</td>
+    <td class="cst" id="crs-${dd}">${dayStatusHtml(iss, lv, day.lvh)}</td>
   </tr>`;
 }
 /* جمع زنده: بدون رندر مجدد — فقط به‌روزرسانی هدفمند سلول‌ها */
@@ -589,11 +611,13 @@ function liveRefresh(pid, dd) {
   const hEl = document.getElementById('crh-' + dd);
   const sEl = document.getElementById('crs-' + dd);
   if (hEl) hEl.textContent = hrs(dayHours(day));
-  if (sEl) sEl.innerHTML = iss.length ? `<span class="badge-warn">${iss.map(x => ISS_TXT[x.type]).join(' · ')}</span>` : `<span class="badge-ok">✔ کامل</span>`;
+  if (sEl) sEl.innerHTML = dayStatusHtml(iss, !!day.lv, day.lvh);
   const tr = document.getElementById('cr-' + dd);
   if (tr) {
+    const hh2 = dayHours(day);
     tr.classList.toggle('inc', iss.length > 0);
-    tr.classList.toggle('ok-row', iss.length === 0 && dayHours(day) > 0);
+    tr.classList.toggle('ok-row', iss.length === 0 && !day.lv && hh2 > 0);
+    tr.classList.toggle('lv-row', iss.length === 0 && !!day.lv);
   }
   liveRefreshInputs(pid, dd, iss);
   const T = monthPunchTotals(m, pid);
@@ -603,6 +627,7 @@ function liveRefresh(pid, dd) {
   const trEl = document.getElementById('liveTrips'); if (trEl) trEl.textContent = money(T.trips);
   const iEl = document.getElementById('liveInc');
   if (iEl) { iEl.textContent = money(T.incomplete); iEl.style.color = T.incomplete ? 'var(--warn)' : 'var(--ok)'; }
+  const lEl = document.getElementById('liveLv'); if (lEl) lEl.textContent = money(T.leaves || 0);
 }
 function liveRefreshInputs(pid, dd, iss) {
   const tr = document.getElementById('cr-' + dd);
@@ -693,9 +718,9 @@ function importExcelB64(b64) {
     for (const code of Object.keys(det.byCode)) {
       const d = det.byCode[code];
       const row = rec.rows.find(x => x.code === code);
-      if (!row) rec.rows.push({ code, name: d.name || '', hours: d.total, extra: 0, detailOnly: true });
+      if (!row) rec.rows.push({ code, name: d.name || '', hours: d.total, extra: 0, leaves: d.leaves || 0, detailOnly: true });
       else if (!r_num(row.hours)) row.hours = d.total;
-      if (row) { row.days = d.days; row.trips = d.trips; row.inc = d.inc; }
+      if (row) { row.days = d.days; row.trips = d.trips; row.inc = d.inc; row.leaves = d.leaves || 0; }
     }
   }
   if (!rec.rows.length) return toast('هیچ ردیف پرسنلی پیدا نشد — شیت گزارش تردد (کد/نام/ساعت یا تاریخ/ورود/خروج) را چک کن');
@@ -741,7 +766,7 @@ function parseDetailRows(wb) {
   let monthCount = {};
   let fmt = '';
   let found = 0;
-  const ingest = (code, name, jdt, times, dh) => {
+  const ingest = (code, name, jdt, times, dh, lv, lvh) => {
     if (!code || !jdt) return false;
     let jy, jm, jd;
     if (jdt.kind === 'dd') { jy = 0; jm = 0; jd = jdt.d; }
@@ -752,6 +777,8 @@ function parseDetailRows(wb) {
     const day = byCode[code].ddays[jkey] || (byCode[code].ddays[jkey] = { times: [], pairs: [], dh: 0 });
     for (const t of times) if (t && !day.times.some(x => t2min(x) === t2min(t))) day.times.push(t);
     day.dh = Math.max(day.dh, dh || 0);
+    if (lv) day.lv = true;
+    day.lvh = Math.max(day.lvh || 0, num(lvh) || 0);
     return true;
   };
   const norm = x => normFa(String(x ?? '').trim());
@@ -820,8 +847,25 @@ function parseDetailRows(wb) {
         for (let c = 0; c < row.length; c++) {
           const raw = row[c];
           if (raw === '' || raw === null) continue;
-          const times = timesInCell(raw);
-          if (!times.length) continue;
+          const cellTxt = normFa(String(raw ?? ''));
+          const isLvCell = /مرخصی|استحقاق|جبران|leave/i.test(cellTxt);
+          const times = isLvCell ? [] : timesInCell(raw);
+          if (!times.length) {
+            const dc = dayCols.find(x => x.c === c);
+            if (dc && isLvCell) {
+              let jdt2;
+              if (startDate) {
+                let jy2 = startDate.jy, jm2 = startDate.jm, jd2 = startDate.jd + dc.n;
+                while (jd2 > jLen(jy2, jm2)) { jd2 -= jLen(jy2, jm2); jm2++; if (jm2 > 12) { jm2 = 1; jy2++; } }
+                jdt2 = { kind: 'j', y: jy2, m: jm2, d: jd2 };
+              } else {
+                jdt2 = { kind: 'dd', d: dc.n };
+              }
+              ingest(curCode, curName, jdt2, [], 0, true, parseHM(String(raw)));
+              hasTimes = true;
+            }
+            continue;
+          }
           hasTimes = true;
           const num = dayCols.find(x => x.c === c);
           if (!num) continue;
@@ -853,6 +897,7 @@ function parseDetailRows(wb) {
       if (ciDate > -1 && (ciIn > -1 || ciOut > -1 || ciTime > -1)) {
         const ciName = find(/نام|name/);
         cols = { ciCode: ciCode > -1 ? ciCode : 0, ciName, ciDate, ciIn, ciOut, ciTime, ciDh };
+        cols.ciLv = c.findIndex(x => /مرخصی|leave/i.test(x));
         H = i; break;
       }
     }
@@ -867,22 +912,29 @@ function parseDetailRows(wb) {
         const dtpart = rawDate.split(/\s+/);
         const dt = looksLikeDate(dtpart[0]);
         if (!dt || dt.kind === 'dd') continue; // در فرمت ستونی، تاریخ واقعی لازم است (عدد روزِ تنها = تاریخ نیست)
+        // روز مرخصی؟ (قبل از استخراج تردد — سلول مرخصی تردد حساب نمی‌شود)
+        let isLv = false, lvH = 0;
+        if (cols.ciLv > -1) {
+          const lvRaw = String(r[cols.ciLv] ?? '').trim();
+          if (/مرخصی|استحقاق|جبران|leave/i.test(normFa(lvRaw))) { isLv = true; lvH = parseHM(lvRaw); }
+          else { const h2 = parseHM(lvRaw); if (h2 > 0) { isLv = true; lvH = h2; } }
+        }
         // زمان‌ها فقط از ستون‌های نقشه‌شده (ورود/خروج/زمان) به ترتیب؛ پشتیبان: اولین سلول زمان‌دار
         let times = [];
         const pushTimes = arr => { for (const t of arr) if (t && !times.some(x => t2min(x) === t2min(t))) times.push(t); };
         if (cols.ciIn > -1) pushTimes(timesInCell(r[cols.ciIn]));
         if (cols.ciOut > -1) pushTimes(timesInCell(r[cols.ciOut]));
         if (!times.length && cols.ciTime > -1) pushTimes(timesInCell(r[cols.ciTime]));
-        if (!times.length) {
+        if (!times.length && !isLv) {
           for (let c = 0; c < r.length; c++) {
-            if (c === cols.ciDate || (cols.ciDh > -1 && c === cols.ciDh)) continue;
+            if (c === cols.ciDate || (cols.ciDh > -1 && c === cols.ciDh) || c === cols.ciLv) continue;
             const ts = timesInCell(r[c]);
             if (ts.length) { pushTimes(ts); break; }
           }
         }
-        if (!times.length && dt.time) times.push(dt.time);
+        if (!times.length && dt.time && !isLv) times.push(dt.time);
         const dh = (cols.ciDh > -1 && !times.length) ? parseHM(r[cols.ciDh]) : 0;
-        if (ingest(code, name, dt, times, dh)) found++;
+        if (ingest(code, name, dt, times, dh, isLv, lvH)) found++;
       }
     }
   }
@@ -891,7 +943,7 @@ function parseDetailRows(wb) {
   const mk = mks.length ? mks.sort((a, b) => monthCount[b] - monthCount[a])[0] : null;
   for (const code of Object.keys(byCode)) {
     const d = byCode[code];
-    let total = 0, days = 0, trips = 0, inc = 0;
+    let total = 0, days = 0, trips = 0, inc = 0, leaves = 0;
     for (const jkey of Object.keys(d.ddays)) {
       const day = d.ddays[jkey];
       if (day.times.length) day.pairs = pairPunches(day.times).pairs;
@@ -901,7 +953,9 @@ function parseDetailRows(wb) {
       if (hh > 0 || dayIssues(dayObj).some(x => x.type !== 'empty')) days++;
       trips += (day.pairs || []).filter(p => p.i && p.o).length;
       if (dayIssues(dayObj).some(x => x.type !== 'empty')) inc++;
+      if (day.lv) leaves++;
     }
+    d.leaves = leaves;
     d.total = Math.round(total * 100) / 100;
     d.days = days; d.trips = trips; d.inc = inc;
   }
@@ -1039,7 +1093,9 @@ function applyImport() {
         if (day.times && day.times.length) imp[dd] = { pairs: pairPunches(day.times).pairs, dh: 0 };
         else if (day.pairs && day.pairs.length) imp[dd] = { pairs: day.pairs, dh: 0 };
         else if (day.dh) imp[dd] = { pairs: [], dh: day.dh };
+        else if (day.lv) imp[dd] = { pairs: [], dh: 0, lv: true, lvh: day.lvh || 0 };
         else continue;
+        if (day.lv) { imp[dd].lv = true; imp[dd].lvh = day.lvh || 0; }
         tsum += dayHours(imp[dd]);
       }
       state.punches[mk] = state.punches[mk] || {};
@@ -1471,6 +1527,9 @@ function payslipVoucherHtml(mk, pid) {
   const gross = baseSalary + r.base + r.ex + r.bo + housing + food + child + creManual;
   const deductions = insurance + tax + r.ne + loanRows.reduce((s, l) => s + l.amount, 0) + debManual;
   const netFinal = gross - deductions;
+  const punchVals = Object.values(punchesOf(mk, pid) || {});
+  const lvCount = punchVals.filter(d => d.lv).length;
+  const lvHours = Math.round(punchVals.reduce((s, d) => s + (num(d.lvh) || 0), 0) * 100) / 100;
   const qrData = `SLIP|${p.code}|${mk}|${netFinal}`;
   const creRow = (l, v) => `<div class="fv-line cre"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
   const debRow = (l, v) => `<div class="fv-line deb"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
@@ -1490,6 +1549,8 @@ function payslipVoucherHtml(mk, pid) {
       ${p.nationalId ? infoRow('کد ملی', esc(p.nationalId)) : ''}
       ${p.accountNo ? infoRow('شماره حساب', esc(p.accountNo) + (p.accountBank ? ' — ' + esc(p.accountBank) : '')) : ''}
       ${p.phone ? infoRow('موبایل', esc(p.phone)) : ''}
+      ${r.h ? infoRow('ساعت کارکرد ماه', hrs(r.h) + ' ساعت × ' + money(num(p.rate)) + ' تومان') : ''}
+      ${lvCount ? infoRow('مرخصی ماه', money(lvCount) + ' روز' + (lvHours ? ' — ' + hrs(lvHours) + ' ساعت' : '')) : ''}
     </div>
     <div class="fv-sec">
       <div class="fv-sec-t">📥 بستانکاری‌ها</div>
@@ -1510,6 +1571,8 @@ function payslipVoucherHtml(mk, pid) {
       ${loanRows.map(l => debRow(esc(l.label), l.amount)).join('')}
       ${debManual ? debRow('سایر بدهکاری (دستی)', debManual) : ''}
     </div>
+    <div class="fv-line cre" style="border-top:1px dashed var(--line)"><span class="l"><b>جمع بستانکاری</b></span><span class="v num">${money(gross)}</span></div>
+    <div class="fv-line deb"><span class="l"><b>جمع کسورات</b></span><span class="v num">${money(deductions)}</span></div>
     <div class="fv-net"><span>خالص پرداختی</span><span class="num">${money(netFinal)} تومان</span></div>
     <div class="fv-words">به حروف: ${faWords(netFinal)}</div>
     <div class="fv-sign"><div>امضای کارمند</div><div>امضای کارفرما</div></div>
@@ -1540,10 +1603,11 @@ function payslipDaysTableHtml(mk, pid) {
     const day = rec[dd];
     const iss = dayIssues(day).filter(x => x.type !== 'empty');
     const pairsTxt = (day.pairs || []).map(pr => `${pr.i || '؟'} ← ${pr.o || 'ناقص'}`).join(' ، ');
+    const leaveTxt = day.lv ? '🌴 مرخصی' + (num(day.lvh) ? ' (' + hrs(day.lvh) + ')' : '') : '';
     const ds = `${mk.split('-')[0]}-${String(jmNum).padStart(2,'0')}-${dd}`;
     return `<tr><td>${parseInt(dd)} ${JMONTHS[jmNum - 1]}</td><td>${jWeekday(ds)}</td>
-      <td>${esc(pairsTxt) || (num(day.dh) ? 'بدون تردد' : '—')}</td><td>${hrs(dayHours(day))}</td>
-      <td>${iss.length ? 'ناقص' : '✔'}</td></tr>`;
+      <td>${esc(pairsTxt) || leaveTxt || (num(day.dh) ? 'بدون تردد' : '—')}</td><td>${hrs(dayHours(day))}</td>
+      <td>${iss.length ? 'ناقص' : (day.lv ? 'مرخصی' : '✔')}</td></tr>`;
   }).join('');
   if (!rows) return '';
   return `<table class="fish mt" style="width:100%">
