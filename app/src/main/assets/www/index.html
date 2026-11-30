@@ -272,6 +272,45 @@
   .sc-paid{position:absolute;top:.4rem;left:.5rem;font-size:.58rem;color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent);padding:.1rem .4rem;border-radius:999px;font-weight:700}
   table.cardex tr.lv-row{background:color-mix(in srgb,#3b82f6 8%,transparent)}
   table.cardex tr.lv-row td{border-bottom-color:color-mix(in srgb,#3b82f6 25%,transparent)}
+
+  /* --- v2.8: UI حرفه‌ای‌تر --- */
+  :root{ --shadow:0 1px 3px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.08); --r:16px; }
+  body:not(.light){ --shadow:0 1px 3px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.35); }
+  body{ -webkit-font-smoothing:antialiased }
+  header{ padding:.7rem 1rem .45rem; backdrop-filter:blur(12px);
+    background:color-mix(in srgb,var(--bg) 78%,transparent); }
+  .card{ box-shadow:var(--shadow); border-radius:var(--r); padding:1rem 1rem .9rem }
+  .card h3{ font-size:.95rem; font-weight:800 }
+  .btn{ border-radius:12px; padding:.68rem 1rem; box-shadow:0 1px 2px rgba(0,0,0,.12) }
+  .btn.sec{ box-shadow:none }
+  .btn:active{ transform:scale(.97) }
+  .stat{ border-radius:14px; padding:.8rem .85rem; transition:transform .15s }
+  .stat:active{ transform:scale(.98) }
+  .stat .v{ font-size:1.3rem; letter-spacing:-.02em }
+  .stat.accent{ background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 16%,var(--card2)),var(--card2));
+    border-color:color-mix(in srgb,var(--acc) 35%,var(--line)) }
+  .stat.accent .v{ color:var(--acc2) }
+  nav{ box-shadow:0 -4px 20px rgba(15,23,42,.10); border-top:0; padding-top:.45rem }
+  nav button{ border-radius:12px; transition:.15s; position:relative }
+  nav button.on{ background:color-mix(in srgb,var(--acc) 14%,transparent) }
+  nav button.on::before{ content:''; position:absolute; top:-.45rem; inset-inline:30%; height:3px; border-radius:0 0 3px 3px;
+    background:var(--acc) }
+  nav button.on .ic{ transform:scale(1.12) }
+  nav button .ic{ transition:transform .18s }
+  .search-in{ border-radius:999px !important; padding:.6rem 1rem !important }
+  .empty{ padding:2rem .8rem }
+  /* هدر داشبورد: کارت خوش‌آمد */
+  .dash-hero{ border-radius:20px; padding:1.1rem 1.1rem .95rem; margin-bottom:.8rem; color:#fff;
+    background:linear-gradient(135deg,#4338CA 0%,#7C3AED 60%,#9333EA 100%); box-shadow:0 8px 24px rgba(124,58,237,.35) }
+  .dash-hero .hi{ font-size:.78rem; opacity:.85 }
+  .dash-hero h2{ margin:.15rem 0 .5rem; font-size:1.15rem; font-weight:800 }
+  .dash-hero .rowline{ display:flex; gap:.5rem; flex-wrap:wrap }
+  .dash-hero .chipbox{ background:rgba(255,255,255,.16); backdrop-filter:blur(4px); border:1px solid rgba(255,255,255,.22);
+    border-radius:12px; padding:.42rem .7rem; font-size:.72rem }
+  .dash-hero .chipbox b{ font-size:.95rem }
+  /* بخش‌بندی منو */
+  .grp-title{ font-size:.72rem; color:var(--mut); font-weight:700; margin:.9rem .2rem .35rem; letter-spacing:.02em }
+  .grp-title:first-child{ margin-top:.3rem }
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}
@@ -296,14 +335,12 @@
 </header>
 <main><div id="view"></div></main>
 <nav>
-  <button data-t="dash" class="on"><span class="ic">🏠</span>داشبورد</button>
+  <button data-t="dash" class="on"><span class="ic">📊</span>داشبورد</button>
   <button data-t="staff"><span class="ic">👥</span>پرسنل</button>
   <button data-t="hours"><span class="ic">🕒</span>ساعت‌ها</button>
-  <button data-t="devices"><span class="ic">📡</span>دستگاه</button>
-  <button data-t="nesie"><span class="ic">🧾</span>نسیه</button>
+  <button data-t="nesie"><span class="ic">📋</span>نسیه</button>
   <button data-t="payroll"><span class="ic">💰</span>حقوق</button>
   <button data-t="payslips"><span class="ic">🧾</span>فیش</button>
-  <button data-t="chat"><span class="ic">💬</span>چت</button>
 </nav>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="fileInput" accept=".xls,.xlsx,.json,*/*" style="display:none">

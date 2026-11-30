@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.8.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -293,30 +293,56 @@ function monthCalendarHtml(mk) {
 let dashMonth = null;
 function dashShift(d) { dashMonth = mkShift(dashMonth || curMonth(), d); render(); }
 function renderDash(v) {
-  const m = dashMonth || curMonth();
+  const m = dashMonth || latestDataMonth() || curMonth();
   const rows = payrollRows(m);
   const totH = rows.reduce((s, r) => s + r.h, 0);
   const totNet = rows.reduce((s, r) => s + r.net, 0);
   const totNe = rows.reduce((s, r) => s + r.ne, 0);
   const openIns = state.invoices.reduce((s, inv) => s + (inv.installments || []).filter(i => !i.paid).length, 0);
+  const incTotal = activeStaff().reduce((s, p) => s + monthPunchTotals(m, p.id).incomplete, 0);
+  const zeroRate = activeStaff().filter(p => num(p.rate) <= 0);
   const t = todayStr();
+  const hr = new Date().getHours();
+  const greet = hr < 12 ? 'صبح بخیر' : hr < 18 ? 'ظهر بخیر' : 'شب بخیر';
+  const hero = `
+  <div class="dash-hero">
+    <div class="hi">${greet} — ${t} · ${jWeekday(t)}</div>
+    <h2>${esc(state.org)}</h2>
+    <div class="rowline">
+      <div class="chipbox">👥 <b>${money(activeStaff().length)}</b> نفر پرسنل</div>
+      <div class="chipbox">🕒 <b>${hrs(totH)}</b> ساعت ${mkTitle(m)}</div>
+      ${incTotal ? `<div class="chipbox" style="background:rgba(239,68,68,.3);border-color:rgba(239,68,68,.45)">❌ <b>${money(incTotal)}</b> روز ناقص</div>`
+                 : `<div class="chipbox" style="background:rgba(34,197,94,.28);border-color:rgba(34,197,94,.45)">✅ کارتکس کامل</div>`}
+    </div>
+  </div>`;
+  const alerts = (incTotal || zeroRate.length) ? `
+  <div class="card" style="border-color:color-mix(in srgb,var(--warn) 45%,var(--line))">
+    <h3>نیاز به توجه ⚠</h3>
+    ${incTotal ? `<div class="sline"><span>❌ ${money(incTotal)} روز ناقص در ${mkTitle(m)}</span><button class="btn sm sec" onclick="goTab('hours')">اصلاح</button></div>` : ''}
+    ${zeroRate.length ? `<div class="sline"><span>💰 ${money(zeroRate.length)} نفر بدون نرخ ساعتی (${esc(zeroRate.slice(0,3).map(p=>p.name).join('، '))}${zeroRate.length>3?'…':''})</span><button class="btn sm sec" onclick="goTab('staff')">ثبت نرخ</button></div>` : ''}
+  </div>` : '';
   v.innerHTML = `
+  ${hero}
   ${monthCalendarHtml(m)}
   <div class="card">
     <h3>${mkTitle(m)}${(m === curMonth()) ? ' <span class="pill acc">ماه جاری</span>' : ''}</h3>
     <div class="stats">
-      <div class="stat"><div class="l">پرسنل فعال</div><div class="v">${money(activeStaff().length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
+      <div class="stat accent"><div class="l">خالص پرداختی</div><div class="v num" style="color:var(--ok)">${money(totNet)} <span style="font-size:.7rem;color:var(--mut)">تومان</span></div></div>
       <div class="stat"><div class="l">مجموع ساعت ثبت‌شده</div><div class="v">${hrs(totH)} <span style="font-size:.7rem;color:var(--mut)">ساعت</span></div></div>
+      <div class="stat"><div class="l">پرسنل فعال</div><div class="v">${money(activeStaff().length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
       <div class="stat"><div class="l">کسر نسیه این ماه</div><div class="v num">${money(totNe)} ت</div></div>
-      <div class="stat"><div class="l">خالص پرداختی</div><div class="v num" style="color:var(--ok)">${money(totNet)} ت</div></div>
-      <div class="stat wide"><div class="l">امروز</div><div class="v" style="font-size:1rem">${t} · ${jWeekday(t)}</div></div>
     </div>
   </div>
+  ${alerts}
   <div class="card">
     <h3>اقدامات سریع</h3>
     <div class="row">
-      <button class="btn block" onclick="goTab('hours')">📥 واردکردن اکسل ساعت‌ها</button>
+      <button class="btn block" onclick="goTab('hours')">📥 اکسل ساعت‌ها</button>
+      <button class="btn sec block" onclick="goTab('payslips')">🧾 فیش حقوق</button>
+    </div>
+    <div class="row mt">
       <button class="btn sec block" onclick="goTab('payroll')">💰 حقوق ماه</button>
+      <button class="btn sec block" onclick="goTab('nesie')">📋 نسیه و وام</button>
     </div>
   </div>
   <div class="card">
@@ -326,6 +352,7 @@ function renderDash(v) {
   </div>
   ${activeStaff().length === 0 ? `<div class="card"><div class="empty">هنوز پرسنلی ثبت نشده است.<br>از تب «پرسنل» اضافه کن یا مستقیم فایل اکسل ساعت‌ها را وارد کن — پرسنل خودکار ساخته می‌شوند.</div></div>` : ''}`;
 }
+
 function goTab(t) {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   curTab = t; render();
