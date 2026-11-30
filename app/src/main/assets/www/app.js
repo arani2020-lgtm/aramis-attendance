@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.6.1';
+const APP_VERSION = '2.7.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -78,6 +78,7 @@ function blank() {
   return { org: 'برنامه حضور غیاب', defaultRate: 0, includeNesie: true, versionData: 1,
     personnel: [], hours: {}, punches: {}, bonuses: {}, invoices: [], exclusions: {},
     loans: [],            // v2.1: وام و مساعده
+    paidSlips: {},        // v2.7: فیش‌های پرداخت‌شده {mk: {pid: {date, by}}}
     extraLines: {},       // v2.1: ردیف‌های دستی فیش {mk: {pid: [{id,label,amount,dir}]}}
     theme: 'light' };
 }
@@ -1452,8 +1453,35 @@ function extraLinesManagerHtml(mk, pid) {
 
 /* ---------- v2.3: تب فیش ---------- */
 let slipMonth = null;
+let slipMonthUser = null;
+/* ---------- وضعیت پرداخت فیش (v2.7) ---------- */
+function isPaid(mk, pid) { return !!(state.paidSlips && state.paidSlips[mk] && state.paidSlips[mk][pid]); }
+function markPaid(mk, pid) {
+  state.paidSlips = state.paidSlips || {};
+  state.paidSlips[mk] = state.paidSlips[mk] || {};
+  state.paidSlips[mk][pid] = { date: todayStr(), by: (state.org || '') };
+  save();
+}
+function unmarkPaid(mk, pid) {
+  if (state.paidSlips && state.paidSlips[mk]) { delete state.paidSlips[mk][pid]; save(); }
+}
+function quickSetRate(pid) {
+  const v = num(document.getElementById('quickRate').value);
+  if (v <= 0) return toast('نرخ معتبر وارد کن');
+  const p = personById(pid); if (!p) return;
+  p.rate = v; save();
+  toast('نرخ ثبت شد ✔ — فیش به‌روز شد');
+  renderSlipSheet();
+}
+function togglePaid(mk, pid) {
+  if (isPaid(mk, pid)) { unmarkPaid(mk, pid); toast('علامت پرداخت برداشته شد'); }
+  else { markPaid(mk, pid); toast('✔ پرداخت شد — ' + todayStr()); }
+  if (typeof slipPerson === 'string' && slipPerson === pid && document.getElementById('modal')?.classList.contains('open')) renderSlipSheet();
+  render();
+}
 function renderPayslips(v) {
-  const m = slipMonth || payrollMonth;
+  slipGoToData();
+  const m = slipTargetMonth();
   const staff = activeStaff();
   const rows = payrollRows(m);
   const totNet = rows.reduce((s, r) => s + r.net, 0);
@@ -1467,19 +1495,23 @@ function renderPayslips(v) {
     <div class="stats mt">
       <div class="stat accent"><div class="l">تعداد فیش</div><div class="v">${money(staff.length)} <span style="font-size:.7rem;color:var(--mut)">نفر</span></div></div>
       <div class="stat"><div class="l">جمع خالص ماه</div><div class="v num">${money(totNet)} ت</div></div>
+      <div class="stat"><div class="l">پرداخت‌شده</div><div class="v">${money(staff.filter(p => isPaid(m, p.id)).length)} / ${money(staff.length)}</div></div>
     </div>
     <div class="mt row">
       <button class="btn sec block" onclick="printAllSlips()">🖨 چاپ همه</button>
       <button class="btn sec block" onclick="pdfAllSlips(true)">📤 PDF همه</button>
     </div>
   </div>
+  ${(() => { const zero = staff.filter(p => num(p.rate) <= 0 && rows.find(x => x.p.id === p.id && (x.h > 0 || x.x > 0))); 
+    return zero.length ? `<div class="card" style="border-color:var(--bad)"><div class="empty" style="color:var(--bad)">⚠ ${money(zero.length)} نفر ساعت کارکرد دارند ولی نرخ ساعتی‌شان صفر است — از تب «پرسنل» یا داخل فیش نرخ را ثبت کن:<br>${zero.map(p => esc(p.name)).join('، ')}</div></div>` : ''; })()}
   ${staff.length === 0 ? `<div class="card"><div class="empty">پرسنلی ثبت نشده — از تب «پرسنل» اضافه کن.</div></div>` : `
   <div class="slip-grid">
     ${staff.map(p => {
       const r = rows.find(x => x.p.id === p.id) || { net: 0, h: 0 };
       const ini = esc(p.name).trim().charAt(0);
+      const paidB = isPaid(m, p.id) ? '<span class="sc-paid">✅ پرداخت شد</span>' : '';
       return `<div class="slip-card" onclick="openPayslip('${p.id}')">
-        <span class="sc-net">خالص</span>
+        ${paidB}<span class="sc-net">خالص</span>
         <div class="sc-head">
           <div class="slip-av">${ini}</div>
           <div style="min-width:0"><div class="sc-name">${esc(p.name)}</div>
@@ -1490,7 +1522,23 @@ function renderPayslips(v) {
     }).join('')}
   </div>`}`;
 }
-function slipShift(d) { slipMonth = mkShift(slipMonth || payrollMonth, d); render(); }
+function slipShift(d) { slipMonthUser = true; slipMonth = mkShift(slipMonth || latestDataMonth() || payrollMonth, d); render(); }
+function latestDataMonth() {
+  const mks = [...Object.keys(state.punches || {}), ...Object.keys(state.hours || {})].filter(mk => /^\d{4}-\d{2}$/.test(mk));
+  if (!mks.length) return null;
+  const hasData = mks.filter(mk => {
+    const h = state.hours[mk] || {};
+    if (Object.keys(h).some(pid => num(h[pid].excel) > 0 || num(h[pid].manual) > 0)) return true;
+    const pu = state.punches[mk] || {};
+    return Object.keys(pu).some(pid => Object.keys(pu[pid] || {}).length);
+  });
+  return hasData.length ? hasData.sort().pop() : null;
+}
+// فیش بدون انتخاب ماهِ کاربر → ماهِ دارای داده
+function slipTargetMonth() { return slipMonthUser ? (slipMonth || latestDataMonth() || payrollMonth) : (latestDataMonth() || payrollMonth); }
+// تب فیش: اگر کاربر ماه را عوض نکرده، به ماهِ داده پرش کن
+function slipGoToData() { if (!slipMonthUser) slipMonth = latestDataMonth() || payrollMonth; }
+
 
 /* QR کد فیش */
 function qrInContainer(container, text) {
@@ -1534,10 +1582,22 @@ function payslipVoucherHtml(mk, pid) {
   const creRow = (l, v) => `<div class="fv-line cre"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
   const debRow = (l, v) => `<div class="fv-line deb"><span class="l">${l}</span><span class="v num">${money(v)}</span></div>`;
   const infoRow = (l, v) => `<div class="fv-line"><span class="l">${l}</span><span class="v">${v}</span></div>`;
+  const hourly = num(p.rate);
+  const hasHours = r.h > 0 || r.x > 0;
+  const paid = isPaid(mk, pid);
+  const rateWarn = (hourly <= 0 && hasHours) ? `
+    <div class="fv-rate-warn">⚠ نرخ ساعتی این پرسنل صفر است — حقوق محاسبه نمی‌شود.
+      <div class="row mt" style="align-items:center;gap:.4rem">
+        <input id="quickRate" inputmode="numeric" placeholder="نرخ ساعتی (تومان)" style="flex:1">
+        <button class="btn sm" onclick="quickSetRate('${pid}')">ثبت نرخ</button>
+      </div>
+    </div>` : '';
+  const paidStamp = paid ? `<div class="fv-paid">✅ پرداخت‌شده — ${esc((state.paidSlips[mk][pid] || {}).date || '')}</div>` : '';
   return `
   <div class="fish-voucher">
+    ${rateWarn}${paidStamp}
     <div class="fv-head">
-      <div><div class="fv-org">${esc(state.org)}</div>
+      <div><div class="fv-org">${esc(state.org)}${paid ? ' — ✅ پرداخت‌شده' : ''}</div>
         <div class="t">فیش حقوق</div>
         <div class="sub">${mkTitle(mk)} · صدور: ${todayStr()}</div></div>
       <div class="fv-qr" data-qr="${esc(qrData)}"></div>
@@ -1624,7 +1684,7 @@ function openPayslip(pid) {
   renderSlipSheet();
 }
 function renderSlipSheet() {
-  const mk = slipMonth || payrollMonth;
+  const mk = slipTargetMonth();
   const p = personById(slipPerson); if (!p) return;
   openSheet(`
     <h3>فیش ${esc(p.name)} — ${mkTitle(mk)}</h3>
@@ -1633,14 +1693,17 @@ function renderSlipSheet() {
     <div class="mt row">
       <button class="btn block" onclick="pdfSlip('${slipPerson}',true)">📤 PDF</button>
       <button class="btn sec block" onclick="printSlip('${slipPerson}')">🖨 چاپ</button>
-    </div>`);
+    </div>
+    <button class="btn block mt ${isPaid(mk, slipPerson) ? 'sec' : ''}" onclick="togglePaid('${mk}','${slipPerson}')">
+      ${isPaid(mk, slipPerson) ? '↩ برداشتن علامت پرداخت' : '✅ علامت‌گذاری به‌عنوان پرداخت‌شده'}
+    </button>`);
   renderQrs(document.getElementById('sheet'));
 }
 function slipHtmlWithManager(mk, pid) {
   return `${extraLinesManagerHtml(mk, pid)}<div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipVoucherHtml(mk, pid)}</div>`;
 }
 function pdfSlip(pid, share) {
-  const mk = slipMonth || payrollMonth;
+  const mk = slipTargetMonth();
   const p = personById(pid);
   const name = `fish-${mk}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
   setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
@@ -1648,7 +1711,7 @@ function pdfSlip(pid, share) {
   makePdfAndShare(name, share);
 }
 function printSlip(pid) {
-  const mk = slipMonth || payrollMonth;
+  const mk = slipTargetMonth();
   setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
   renderQrs(document.getElementById('printArea'));
   doPrint();
@@ -1656,9 +1719,9 @@ function printSlip(pid) {
 function allSlipsHtml(mk) {
   return activeStaff().map(p => payslipVoucherHtml(mk, p.id) + '<div style="page-break-after:always;height:10px"></div>').join('');
 }
-function printAllSlips() { setPrintArea(allSlipsHtml(slipMonth || payrollMonth)); renderQrs(document.getElementById('printArea')); doPrint(); }
+function printAllSlips() { setPrintArea(allSlipsHtml(slipTargetMonth())); renderQrs(document.getElementById('printArea')); doPrint(); }
 function pdfAllSlips(share) {
-  const mk = slipMonth || payrollMonth;
+  const mk = slipTargetMonth();
   setPrintArea(allSlipsHtml(mk));
   renderQrs(document.getElementById('printArea'));
   makePdfAndShare(`fish-all-${mk}.pdf`, share);
