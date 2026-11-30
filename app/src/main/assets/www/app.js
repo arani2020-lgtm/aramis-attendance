@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.6.1';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -1802,29 +1802,44 @@ function openSettings() {
     <div class="sline"><span>طراح</span><b>عباس صدیق</b></div>
     <div class="mt"><button class="btn sec block" onclick="checkUpdate(false)">🔄 بررسی به‌روزرسانی</button></div>`);
 }
+const UPDATE_MANIFEST = 'https://arani2020-lgtm.github.io/aramis-attendance/update.json';
+async function fetchUpdateManifest() {
+  // ۱) Pages (در ایران بدون فیلتر) ۲) api.github.com (پشتیبان)
+  const sources = [
+    () => (window.Aramis && Aramis.httpGet) ? Aramis.httpGet(UPDATE_MANIFEST + '?t=' + Date.now())
+                                            : fetch(UPDATE_MANIFEST + '?t=' + Date.now()).then(r => r.text()),
+    () => (window.Aramis && Aramis.httpGet) ? Aramis.httpGet(`https://api.github.com/repos/${REPO}/releases/latest`)
+                                            : fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r => r.text())
+  ];
+  for (const get of sources) {
+    try {
+      const body = await (get() instanceof Promise ? get() : Promise.resolve(get()));
+      const j = JSON.parse(body);
+      if (j && j.version) return j;   // فرمت update.json
+      if (j && j.tag_name) return { version: String(j.tag_name).replace(/^v/, ''), url: (j.assets || []).find(a => String(a.name).toLowerCase().endsWith('.apk'))?.browser_download_url, notes: String(j.body || '') };
+    } catch (e) { /* منبع بعدی */ }
+  }
+  throw new Error('هیچ منبعی در دسترس نبود');
+}
 async function checkUpdate(manual) {
   const btn = document.getElementById('btnUpdate');
   if (btn) { btn.classList.add('busy'); btn.textContent = '⏳ در حال بررسی'; }
   try {
-    const url = `https://api.github.com/repos/${REPO}/releases/latest`;
-    const body = (window.Aramis && Aramis.httpGet) ? Aramis.httpGet(url)
-      : await (await fetch(url)).text();
-    const j = JSON.parse(body);
-    if (!j.tag_name) throw new Error(j.message || 'بدون نسخه');
-    const ver = String(j.tag_name).replace(/^aramis-?v?/i, '');
+    const j = await fetchUpdateManifest();
+    const ver = String(j.version);
     if (cmpVer(ver, APP_VERSION) > 0) {
-      const asset = (j.assets || []).find(a => String(a.name).toLowerCase().endsWith('.apk'));
+      const asset = { browser_download_url: j.url };
       // --- v2.2: نوتیف سیستم با دکمه تأیید → دانلود و نصب خودکار ---
       if (asset && window.Aramis && Aramis.notifyUpdate) {
         Aramis.notifyUpdate(ver, asset.browser_download_url, 'به‌روزرسانی جدید — نسخهٔ ' + ver,
-          esc(String(j.body || '')).slice(0, 300) || 'با تأیید، دانلود و نصب خودکار انجام می‌شود.');
+          esc(String(j.notes || '')).slice(0, 300) || 'با تأیید، دانلود و نصب خودکار انجام می‌شود.');
         toast('نسخهٔ جدید ' + ver + ' پیدا شد — نوتیف را تأیید کن تا خودکار نصب شود');
         return;
       }
       if (asset && window.Aramis && Aramis.downloadAndInstall) {
         openSheet(`
           <h3>🔄 به‌روزرسانی ${esc(ver)}</h3>
-          <div class="muted" style="white-space:pre-wrap;max-height:40vh;overflow:auto">${esc(String(j.body || 'نسخهٔ جدید منتشر شده.')).slice(0, 500)}</div>
+          <div class="muted" style="white-space:pre-wrap;max-height:40vh;overflow:auto">${esc(String(j.notes || 'نسخهٔ جدید منتشر شده.')).slice(0, 500)}</div>
           <div class="ok-note mt">دانلود خودکار حدود ۳ مگابایت؛ بعد از دانلود، صفحهٔ نصب اندروید باز می‌شود.</div>
           <div class="mt row">
             <button class="btn block" onclick="closeModal(); Aramis.downloadAndInstall('${asset.browser_download_url}', '${esc(ver)}')">⬇ دانلود و نصب</button>

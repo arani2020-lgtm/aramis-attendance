@@ -253,9 +253,13 @@ class MainActivity : AppCompatActivity() {
                 action = "UPDATE_DISMISS"; setPackage(packageName)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        // باز کردن اپ با لمس بدنه نوتیف
+        // لمس بدنه نوتیف = باز کردن اپ و شروع خودکار دانلود (دکمه‌ها روی اندروید ۱۰+ از پس‌زمینه محدودند)
         val openIntent = PendingIntent.getActivity(this, 2,
-            Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            Intent(this, MainActivity::class.java).apply {
+                putExtra("auto_update_url", url); putExtra("auto_update_ver", ver)
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         val style = Notification.BigTextStyle().bigText(body.ifBlank { "نسخهٔ $ver منتشر شده. با تأیید، دانلود و نصب خودکار انجام می‌شود." })
         val b = Notification.Builder(this, "update")
@@ -293,7 +297,7 @@ class MainActivity : AppCompatActivity() {
     // دانلود با نوتیف پیشرفت + نصب خودکار
     fun startAutoUpdate(url: String, ver: String) {
         dismissUpdateNotify()
-        Toast.makeText(this, "شروع دانلود نسخهٔ $ver...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "شروع دانلود نسخهٔ $ver — پس از دانلود، نصب خودکار ادامه پیدا می‌کند", Toast.LENGTH_LONG).show()
         Thread {
             try {
                 val f = File(cacheDir, "update.apk")
