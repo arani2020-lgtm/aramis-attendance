@@ -33,6 +33,7 @@ jobs:
             VER="${TAG#v}"
             ASSET=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" -q '.assets[0].browser_download_url')
             case "$ASSET" in https://*) ;; *) ASSET="";; esac
+            case "$ASSET" in https://*) ;; *) ASSET="";; esac
             NOTES=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" -q '.body' | head -1 | cut -c1-200)
             cat > landing/update.json <<JSON
           {
@@ -44,6 +45,7 @@ jobs:
           else
             VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
             ASSET=$(gh api "repos/${{ github.repository }}/releases/tags/v$VER" -q '.assets[0].browser_download_url' 2>/dev/null || true)
+            case "$ASSET" in https://*) ;; *) ASSET="";; esac
             case "$ASSET" in https://*) ;; *) ASSET="";; esac
             if [ -z "$ASSET" ] && [ -f landing/update.json ]; then
               echo "release v$VER پیدا نشد — update.json فعلی حفظ می‌شود"
