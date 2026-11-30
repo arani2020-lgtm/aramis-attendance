@@ -1,0 +1,16 @@
+{
+  "name": "برنامه حضور غیاب",
+  "short_name": "حضور غیاب",
+  "description": "مدیریت ساعت‌کاری، حقوق و فیش پرسنل ساعتی",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F8FC",
+  "theme_color": "#2E80E6",
+  "lang": "fa",
+  "dir": "rtl",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

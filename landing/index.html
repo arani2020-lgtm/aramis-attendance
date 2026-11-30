@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2E80E6">
+<title>برنامه حضور غیاب — مدیریت ساعت‌کاری و حقوق</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{ --acc:#2E80E6; --acc2:#5B4BD6; --dark:#0F1522; }
+  *{box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent}
+  body{font-family:'Vazirmatn','Segoe UI',Tahoma,sans-serif; background:#F6F8FC; color:#1B2437; line-height:1.9}
+  .wrap{max-width:900px; margin:0 auto; padding:0 1.2rem}
+  /* header */
+  header{background:linear-gradient(135deg,#1B3B8F,#2E80E6); color:#fff; padding:2.2rem 0 2.8rem; position:relative; overflow:hidden}
+  header::after{content:''; position:absolute; bottom:-40px; left:0; right:0; height:80px; background:#F6F8FC; border-radius:50% 50% 0 0 / 60px}
+  .hd{display:flex; align-items:center; gap:1.1rem; position:relative; z-index:2}
+  .hd img{width:72px; height:72px; border-radius:18px; box-shadow:0 8px 24px rgba(0,0,0,.3)}
+  .hd h1{font-size:1.5rem; font-weight:900}
+  .hd .tag{font-size:.85rem; opacity:.92}
+  /* hero cta */
+  .cta{margin-top:1.4rem; display:flex; gap:.7rem; flex-wrap:wrap}
+  .btn{display:inline-flex; align-items:center; gap:.5rem; border:0; border-radius:13px; padding:.85rem 1.5rem;
+    font-family:inherit; font-size:.95rem; font-weight:800; cursor:pointer; text-decoration:none; transition:.15s}
+  .btn-p{background:#fff; color:#1B3B8F}
+  .btn-p:hover{transform:translateY(-2px)}
+  .btn-s{background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.4)}
+  /* features */
+  .feats{display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:1rem; padding:1.6rem 0 1rem}
+  .feat{background:#fff; border:1px solid #E4E9F4; border-radius:16px; padding:1.2rem; box-shadow:0 3px 14px rgba(20,40,90,.06)}
+  .feat .ic{font-size:1.7rem}
+  .feat h3{margin:.5rem 0 .2rem; font-size:1rem; color:#1B3B8F}
+  .feat p{font-size:.83rem; color:#64748B}
+  /* install card */
+  .install{background:#fff; border:2px solid #2E80E6; border-radius:18px; padding:1.4rem; margin:1.4rem 0; text-align:center}
+  .install h2{color:#1B3B8F; font-size:1.15rem; margin-bottom:.4rem}
+  .install p{font-size:.85rem; color:#64748B}
+  .install .steps{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.7rem; margin-top:1rem; text-align:right}
+  .install .st{background:#F1F5FB; border-radius:11px; padding:.7rem .9rem; font-size:.8rem}
+  .install .st b{color:#2E80E6}
+  #installBtn{margin-top:1.1rem; background:linear-gradient(135deg,#2E80E6,#5B4BD6); color:#fff; border:0;
+    border-radius:13px; padding:.9rem 2.2rem; font-family:inherit; font-size:1rem; font-weight:800; cursor:pointer;
+    box-shadow:0 6px 18px rgba(46,128,230,.35); display:none}
+  #installBtn.show{display:inline-flex}
+  #installNote{font-size:.78rem; color:#16A34A; margin-top:.6rem; display:none}
+  /* footer */
+  footer{padding:1.6rem 0 2.4rem; text-align:center; color:#94A3B8; font-size:.78rem}
+  .badge{display:inline-block; background:#E8F1FF; color:#2E80E6; border-radius:999px; padding:.15rem .7rem; font-size:.72rem; font-weight:700; margin-inline-start:.4rem}
+  @media (max-width:520px){ .hd{flex-direction:column; text-align:center} .cta{justify-content:center} }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="hd">
+      <img src="icon-192.png" alt="لوگو">
+      <div>
+        <h1>برنامه حضور غیاب</h1>
+        <div class="tag">مدیریت ساعت‌کاری، حقوق و فیش پرسنل ساعتی — ساده، سریع، آفلاین</div>
+      </div>
+    </div>
+    <div class="cta">
+      <button class="btn btn-p" id="topInstall">📲 نصب روی گوشی</button>
+      <a class="btn btn-s" href="https://github.com/arani2020-lgtm/aramis-attendance/releases/latest" target="_blank" rel="noopener">⬇ دانلود APK</a>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="feats">
+    <div class="feat"><div class="ic">⏱</div><h3>ثبت ساعت‌کاری</h3><p>واردکردن اکسل دستگاه تردد، دریافت مستقیم از دستگاه ZKTeco یا ثبت دستی با رفت‌وبرگشت‌های روزانه</p></div>
+    <div class="feat"><div class="ic">🧾</div><h3>فیش حقوق رسمی</h3><p>فیش تکی هر نفر با QR کد، ردیف‌های بدهکار/بستانکار، مبلغ به حروف، چاپ و PDF</p></div>
+    <div class="feat"><div class="ic">💰</div><h3>حقوق و کسورات</h3><p>بیمه، مالیات، وام و مساعده، نسیه با قسط‌بندی خودکار — همه در محاسبه خالص پرداختی</p></div>
+    <div class="feat"><div class="ic">📅</div><h3>تقویم شمسی</h3><p>نمای ماه شمسی با روزهای حضور، ترددهای ناقص و جمع ساعت‌ها</p></div>
+    <div class="feat"><div class="ic">💾</div><h3>بکاپ خودکار</h3><p>هنگام خروج از برنامه، داده‌ها روی گوشی ذخیره می‌شوند — خیالت راحت</p></div>
+    <div class="feat"><div class="ic">🔄</div><h3>به‌روزرسانی خودکار</h3><p>نسخه جدید از داخل برنامه با یک تأیید، دانلود و نصب می‌شود</p></div>
+  </div>
+
+  <div class="install" id="installCard">
+    <h2>📲 نصب برنامه</h2>
+    <p>این برنامه به‌صورت وب‌اپ نصب‌شدنی است — بدون فروشگاه، بدون مجوز اضافه، بدون خطای امنیتی گوگل.</p>
+    <div class="steps">
+      <div class="st"><b>۱.</b> روی دکمه «نصب» بزن</div>
+      <div class="st"><b>۲.</b> در پنجره مرورگر «افزودن به صفحه اصلی» را تأیید کن</div>
+      <div class="st"><b>۳.</b> آیکون برنامه روی گوشی‌ات ظاهر می‌شود — مثل یک اپ واقعی، تمام‌صفحه و آفلاین</div>
+    </div>
+    <button id="installBtn">📲 نصب برنامه</button>
+    <div id="installNote">✔ بعد از نصب، از آیکون صفحه اصلی بازش کن</div>
+    <p style="margin-top:.8rem;font-size:.75rem">یا نسخه کامل اندروید: <a href="https://github.com/arani2020-lgtm/aramis-attendance/releases/latest" target="_blank" rel="noopener">دانلود APK</a> <span class="badge">حجم ~۴MB</span></p>
+  </div>
+</div>
+
+<footer>برنامه حضور غیاب · نسخه وب ۱.۰ · داده‌ها فقط روی دستگاه خودت ذخیره می‌شود</footer>
+
+<script>
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installBtn').classList.add('show');
+});
+function doInstall() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
+  } else {
+    alert('برای نصب: منوی مرورگر → «افزودن به صفحه اصلی» / «Add to Home screen»');
+  }
+}
+document.getElementById('installBtn').addEventListener('click', doInstall);
+document.getElementById('topInstall').addEventListener('click', doInstall);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>

@@ -259,7 +259,7 @@ class MainActivity : AppCompatActivity() {
 
         val style = Notification.BigTextStyle().bigText(body.ifBlank { "نسخهٔ $ver منتشر شده. با تأیید، دانلود و نصب خودکار انجام می‌شود." })
         val b = Notification.Builder(this, "update")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_update_notify)
             .setContentTitle(title.ifBlank { "به‌روزرسانی جدید — نسخهٔ $ver" })
             .setContentText("برای دانلود و نصب خودکار، تأیید کن")
             .setStyle(style)
@@ -277,7 +277,7 @@ class MainActivity : AppCompatActivity() {
     fun progressNotify(pct: Int) {
         val nm = getSystemService(NotificationManager::class.java)
         val b = Notification.Builder(this, "update")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_update_notify)
             .setContentTitle("در حال دانلود به‌روزرسانی")
             .setContentText("%$pct")
             .setProgress(100, pct, false)

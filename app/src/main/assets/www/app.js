@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -656,9 +656,10 @@ function setManual(pid, field, val) {
 
 /* ---------- excel import ---------- */
 function pickExcel() {
-  if (window.__inBrowser) { document.getElementById('fileInput').click(); return; }
-  window.__fileTarget = 'excel';
-  document.getElementById('fileInput').click();
+  pendingImport = null;
+  const fi = document.getElementById('fileInput');
+  fi.value = '';            // انتخاب دوبارهٔ همان فایل هم event change بدهد
+  fi.click();
 }
 window.__onFilePicked = function (name, b64) {
   const lower = String(name || '').toLowerCase();
@@ -930,28 +931,60 @@ function parseAttendance(wb) {
   }
   return best || { rows: [], mk: curMonth() };
 }
+
+/* وضعیت هر ردیف import نسبت به داده‌های موجود: same | diff | new */
+function rowImportStatus(r, mk) {
+  const p = personByCode(r.code);
+  if (!p) return { st: 'new' };
+  const h = hoursRec(mk, p.id);
+  const oldExcel = num(h.excel), oldExtra = num(h.extra);
+  const rec = punchesOf(mk, p.id);
+  const hasPunch = !!(rec && Object.keys(rec).length);
+  if (!hasPunch && oldExcel === 0) return { st: 'new' };
+  const oldH = hasPunch ? monthPunchTotals(mk, p.id).total : oldExcel;
+  if (Math.abs(oldH - r.hours) < 0.02 && (!hasPunch ? Math.abs(oldExtra - (r.extra || 0)) < 0.02 : true)) return { st: 'same', old: oldH };
+  return { st: 'diff', old: oldH };
+}
 let pendingImport = null;
 function showImportPreview(rec) {
   pendingImport = rec;
+  const mk = rec.mk || curMonth();
   const hasDet = !!rec.details;
-  const body = rec.rows.map(r => {
+  let sameCount = 0, diffCount = 0, newCount = 0;
+  const body = rec.rows.map((r, idx) => {
+    const st = rowImportStatus(r, mk);
+    if (st.st === 'same') sameCount++; else if (st.st === 'diff') diffCount++; else newCount++;
     const known = personByCode(r.code);
+    const stCell = st.st === 'same' ? '<span class="pill ok">تکراری — همان ساعت قبلی</span>'
+      : st.st === 'diff' ? `<span class="pill bad">متفاوت — قبلی: ${hrs(st.old || 0)}</span>`
+      : '<span class="pill acc">جدید</span>';
     const detCell = hasDet
       ? `<td class="num">${money(r.days || 0)} روز${r.trips ? ' · ' + money(r.trips) + ' رفت‌وبرگشت' : ''}${r.inc ? ` <span class="badge-warn">${money(r.inc)} ناقص</span>` : ''}</td>`
       : '';
-    return `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="num">${hrs(r.hours)}</td>${detCell}
-      <td>${known ? '<span class="pill ok">' + esc(known.name) + '</span>' : '<span class="pill acc">جدید</span>'}</td></tr>`;
+    return `<tr>
+      <td><input type="checkbox" class="impChk" data-idx="${idx}" ${st.st === 'same' ? '' : 'checked'} style="width:auto"></td>
+      <td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="num">${hrs(r.hours)}</td>${detCell}<td>${stCell}</td></tr>`;
   }).join('');
-  const news = rec.rows.filter(r => !personByCode(r.code)).length;
+  let banner = '';
+  if (sameCount && !diffCount && !newCount) banner = `<div class="mt" style="background:rgba(34,197,94,.12);border:1px solid #14532D;color:#86EFAC;border-radius:10px;padding:.5rem .7rem;font-size:.8rem">⚠ این فایل <b>تکراری</b> است — همهٔ ${money(sameCount)} ردیف قبلاً با همین ساعت‌ها ثبت شده‌اند. اگر بخواهی دوباره ثبت می‌شوند (بدون تغییر).</div>`;
+  else if (sameCount || diffCount) {
+    const parts = [];
+    if (newCount) parts.push(money(newCount) + ' ردیف جدید');
+    if (diffCount) parts.push('<b style="color:var(--warn)">' + money(diffCount) + ' ردیف با ساعت متفاوت</b>');
+    if (sameCount) parts.push(money(sameCount) + ' ردیف تکراری');
+    banner = `<div class="mt" style="background:rgba(245,158,11,.1);border:1px solid #78350F;color:#FCD34D;border-radius:10px;padding:.5rem .7rem;font-size:.8rem">مقایسه با داده‌های موجود: ${parts.join(' · ')}</div>`;
+  }
   openSheet(`
     <h3>پیش‌نمایش import ${rec.sheet ? '— شیت ' + esc(rec.sheet) : ''} <span class="pill">${money(rec.rows.length)} نفر</span></h3>
     <label class="fl">ماه محاسبه (شمسی)</label>
     <input id="impMonth" value="${rec.mk}" inputmode="numeric" placeholder="1405-08">
-    ${news ? `<div class="muted mt">${money(news)} نفر جدید خودکار با نرخ پیش‌فرض ${money(state.defaultRate)} تومان ساخته می‌شوند.</div>` : ''}
-    ${hasDet ? `<div class="mt ok-note">📎 تردد روزانه پیدا شد (${String(rec.details.fmt || '').startsWith('network-grid') ? 'فرمت شبکهٔ روزهای گزارش فارسی' : 'فرمت ستونی'}) — ورود/خروج با چند رفت‌وبرگشت ثبت می‌شود و ناقص‌ها بعداً قابل اصلاح‌اند.</div>` : ''}
-    <div class="scroll mt"><table><tr><th>کد</th><th>نام در اکسل</th><th>ساعت کاری</th>${hasDet ? '<th>روزها</th>' : ''}<th>وضعیت</th></tr>${body}</table></div>
+    ${banner}
+    ${hasDet ? `<div class="mt ok-note">📎 تردد روزانه پیدا شد — ورود/خروج ثبت می‌شود.</div>` : ''}
+    <label class="fl" style="display:flex;align-items:center;gap:.4rem"><input type="checkbox" id="impAll" checked onchange="document.querySelectorAll('.impChk').forEach(c=>c.checked=this.checked)" style="width:auto"> انتخاب همه</label>
+    <div class="scroll mt"><table><tr><th></th><th>کد</th><th>نام</th><th>ساعت</th>${hasDet ? '<th>روزها</th>' : ''}<th>وضعیت</th></tr>${body}</table></div>
+    <div class="muted mt">✔ فقط افراد تیک‌خورده ثبت می‌شوند.</div>
     <div class="mt row">
-      <button class="btn block" onclick="applyImport()">✔ ثبت ساعت‌ها</button>
+      <button class="btn block" onclick="applyImport()">✔ ثبت ساعت‌های انتخاب‌شده</button>
       <button class="btn sec block" onclick="closeModal()">انصراف</button>
     </div>`);
 }
@@ -967,10 +1000,13 @@ function applyImport() {
   if (!pendingImport) return;
   const mkRaw = faDig(document.getElementById('impMonth').value.trim());
   const mk = /^\d{4}-\d{1,2}$/.test(mkRaw) ? `${mkRaw.split('-')[0]}-${String(parseInt(mkRaw.split('-')[1])).padStart(2,'0')}` : pendingImport.mk;
+  const checked = new Set([...document.querySelectorAll('.impChk')].filter(c => c.checked).map(c => +c.dataset.idx));
+  const chosen = pendingImport.rows.filter((r, i) => checked.has(i));
+  if (!chosen.length) return toast('حداقل یک نفر را انتخاب کن');
   if (!state.hours[mk]) state.hours[mk] = {};
   let created = 0, skipped = 0, punched = 0;
   const targetM = parseInt(mk.split('-')[1]);
-  for (const r of pendingImport.rows) {
+  for (const r of chosen) {
     const isNew = !personByCode(r.code);
     const p = ensurePerson(r.code, r.name);
     if (isNew) created++;
