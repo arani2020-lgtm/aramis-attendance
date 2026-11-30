@@ -329,6 +329,29 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun installApkFile(f: File) {
+        try {
+            // روی اندروید ۸+ اجازهٔ «نصب از منابع ناشناس» لازم است
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(this@MainActivity, "اول اجازهٔ «نصب از منابع ناشناس» را بده تا نصب ادامه پیدا کند", Toast.LENGTH_LONG).show()
+                try {
+                    val si = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"))
+                    si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(si)
+                } catch (_: Exception) {}
+            }
+            val uri: Uri = FileProvider.getUriForFile(this@MainActivity, "com.aramis.attendance.fileprovider", f)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this@MainActivity, "خطا در اجرای نصب: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun notifyUpdate(ver: String, url: String, title: String, body: String) {
@@ -468,29 +491,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }.start()
-        }
-
-        private fun installApkFile(f: File) {
-            try {
-                // روی اندروید ۸+ اجازهٔ «نصب از منابع ناشناس» لازم است
-                if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-                    Toast.makeText(this@MainActivity, "اول اجازهٔ «نصب از منابع ناشناس» را بده تا نصب ادامه پیدا کند", Toast.LENGTH_LONG).show()
-                    try {
-                        val si = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:$packageName"))
-                        si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(si)
-                    } catch (_: Exception) {}
-                }
-                val uri: Uri = FileProvider.getUriForFile(this@MainActivity, "com.aramis.attendance.fileprovider", f)
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(intent)
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "خطا در اجرای نصب: ${e.message}", Toast.LENGTH_LONG).show()
-            }
         }
 
         @JavascriptInterface
