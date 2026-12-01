@@ -256,14 +256,15 @@ class MainActivity : AppCompatActivity() {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val b = Notification.Builder(this, "reminders")
+            val nb: Notification = Notification.Builder(this, "reminders")
                 .setSmallIcon(R.drawable.ic_update_notify)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body))
                 .setAutoCancel(true)
                 .setContentIntent(openIntent)
-            getSystemService(NotificationManager::class.java).notify(remindSeq++, b)
+                .build()
+            getSystemService(NotificationManager::class.java).notify(remindSeq, nb)
         } catch (e: Exception) {
             Toast.makeText(this, "$title — $body", Toast.LENGTH_LONG).show()
         }
