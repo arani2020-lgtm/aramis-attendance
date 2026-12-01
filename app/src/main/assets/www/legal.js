@@ -34,13 +34,17 @@ function legalCalc(mk, pid) {
   const housing = num(p.housingAid), food = num(p.foodAid);
   const childAll = Math.round(monthly * 0.03 * Math.min(num(p.children) || 0, 2));
   const eidti = num(p.eidtiMah);
+  const bonusList = (state.bonuses[mk] || []).filter(b => b.pid === pid);
+  const bonusSum = bonusList.reduce((x, b) => x + num(b.amount), 0);
+  // ذخیرهٔ سنوات: یک ماه حقوق در پایان هر سال سرویس → ماهانه = حقوق ماهانه ÷ ۱۲
+  const sevrance = (p.paySeverance === true || p.paySeverance === 'yes') ? Math.round(monthly / 12) : 0;
 
   // ردیف‌های دستی فیش
   const xl = ((state.extraLines[mk] || {})[pid]) || [];
   const creManual = xl.filter(x => x.dir === 'cre').reduce((s, x) => s + num(x.amount), 0);
   const debManual = xl.filter(x => x.dir === 'deb').reduce((s, x) => s + num(x.amount), 0);
 
-  const insBase = base + extra + creManual;            // مشمول بیمه (مسکن/خواروبار/عیدی/اولاد معاف)
+  const insBase = base + extra + bonusSum + sevrance + creManual;   // مشمول بیمه (مسکن/خواروبار/عیدی/اولاد معاف)
   const insW = Math.round(insBase * legalVal('insWorker') / 100);
   const insEmp = Math.round(insBase * (legalVal('insEmployer') + legalVal('insUnemp')) / 100);
   const tax = legalTax(insBase);
@@ -49,9 +53,9 @@ function legalCalc(mk, pid) {
   for (const ln of (state.loans || [])) { if (ln.pid !== pid) continue;
     for (const ins of (ln.installments || [])) if (ins.month === mk && !ins.paid) { loanRows.push({ label: ln.kind === 'loan' ? 'قسط وام/مساعده' : 'قسط', amount: num(ins.amount) }); loans += num(ins.amount); }
   }
-  const gross = base + extra + housing + food + childAll + eidti + creManual;
+  const gross = base + extra + housing + food + childAll + eidti + bonusSum + sevrance + creManual;
   const ded = insW + tax + ne + loans + debManual;
-  return { p, days, extraH, daily, hourly, monthly, base, extra, housing, food, childAll, eidti,
+  return { p, days, extraH, daily, hourly, monthly, base, extra, housing, food, childAll, eidti, bonusList, bonusSum, sevrance,
            creManual, debManual, insBase, insW, insEmp, tax, ne, loans, loanRows, gross, ded, net: gross - ded };
 }
 
@@ -61,7 +65,7 @@ payrollRows = function (m) {
   return activeStaff().map(p => {
     if (p.payMode === 'legal') {
       const L = legalCalc(m, p.id);
-      return { p, h: L.days, x: L.extraH, base: L.base, ex: L.extra, bo: L.housing + L.food + L.childAll + L.eidti, ne: L.ne, net: L.net, legal: L };
+      return { p, h: L.days, x: L.extraH, base: L.base, ex: L.extra, bo: L.housing + L.food + L.childAll + L.eidti + L.bonusSum + L.sevrance, ne: L.ne, net: L.net, legal: L };
     }
     return _payrollRowsOld(m).find(x => x.p.id === p.id) || { p, h: 0, x: 0, base: 0, ex: 0, bo: 0, ne: 0, net: 0 };
   });
@@ -95,9 +99,11 @@ function legalVoucherHtml(mk, pid) {
     </div>
     <div class="fv-sec">
       <div class="fv-sec-t">⏱ کارکرد ${H('روزهای کارکرد از کارتکس، ساعت اضافه‌کاری از تب کارکرد یا اکسل — نرخ ساعتی = حقوق ماهانه ÷ ۲۲۰')}</div>
-      ${infoRow('روزهای کارکرد', money(L.days) + ' روز' + H('حقوق پایه = روزمزد × روز کارکرد — روزمزد = حقوق ماهانه ÷ ۳۰'))}
+      ${infoRow('روزهای کارکرد', money(L.days) + ' روز' + H('از کارتکس یا ثبت دستی در «کارکرد ماه برای حقوق» — حقوق پایه = روزمزد × روز کارکرد؛ روزمزد = حقوق ماهانه ÷ ۳۰'))}
       ${infoRow('حقوق ماهانه پایه', money(L.monthly) + ' تومان')}
-      ${L.extraH ? infoRow('ساعت اضافه‌کاری', hrs(L.extraH) + H('اضافه‌کاری قانون کار = نرخ ساعتی × ۱٫۴ (۴۰٪ اضافه)')) : ''}
+      ${infoRow('نرخ ساعتی عادی', money(Math.round(L.hourly)) + H('حقوق ماهانه ÷ ۲۲۰ (۷٫۳۳ ساعت × ۳۰ روز)'))}
+      ${L.extraH ? infoRow('ساعت اضافه‌کاری', hrs(L.extraH) + H('مادهٔ ۵۹: اضافه‌کاری = ۴۰٪ اضافه بر نرخ ساعتی عادی')) : ''}
+      ${num(p.serviceYears) ? infoRow('سابقهٔ کار', money(num(p.serviceYears)) + ' سال') : ''}
     </div>
     <div class="fv-sec">
       <div class="fv-sec-t">📥 بستانکاری‌ها</div>
@@ -106,7 +112,9 @@ function legalVoucherHtml(mk, pid) {
       ${L.housing ? creRow('فوق‌العاده مسکن' + H('مشمول بیمه و مالیات نیست'), L.housing) : ''}
       ${L.food ? creRow('فوق‌العاده خواروبار' + H('مشمول بیمه و مالیات نیست'), L.food) : ''}
       ${L.childAll ? creRow('حق اولاد (' + money(num(p.children)) + ' فرزند × ۳٪)' + H('۳٪ حقوق پایه به‌ازای هر فرزند تا ۲ فرزند — مشمول بیمه نیست'), L.childAll) : ''}
-      ${L.eidti ? creRow('عیدی ماهانه' + H('معمولاً ۲ روز حداقل دستمزد در ماه — از فرم پرسنل تنظیم می‌شود — مشمول بیمه نیست'), L.eidti) : ''}
+      ${L.eidti ? creRow('عیدی ماهانه' + H('مادهٔ ۷۹ قانون کار: ۲ روز آخرین دستمزد در ماه — مبلغ را از فرم پرسنل وارد کن — مشمول بیمه و مالیات نیست'), L.eidti) : ''}
+      ${L.bonusList.map(b => creRow('پاداش: ' + esc(b.note || 'پاداش') + H('پاداش مشمول بیمه و مالیات است'), num(b.amount))).join('')}
+      ${L.sevrance ? creRow('ذخیرهٔ سنوات (ماهانه)' + H('مادهٔ ۲۴ و ۲۷: پایان هر سال سرویس = یک ماه آخرین حقوق. ذخیرهٔ ماهانه = حقوق ماهانه ÷ ۱۲ — مشمول بیمه است. فعال‌سازی از فرم پرسنل'), L.sevrance) : ''}
       ${L.creManual ? creRow('سایر بستانکاری (دستی)', L.creManual) : ''}
     </div>
     <div class="fv-sec">
@@ -351,14 +359,22 @@ function csvInsList() {
 /* ---------- منوی بیشتر (استاندارد overflow) ---------- */
 function openMoreMenu() {
   openSheet(`
-    <h3>منو</h3>
+    <h3>منوی بیشتر</h3>
+    <div class="grp-title">👥 مدیریت</div>
     <div class="menu-list">
-      <button class="menu-item" onclick="closeModal();goTab('nesie')">📋 <span>نسیه و وام</span><small>اقساط و مساعده</small></button>
-      <button class="menu-item" onclick="closeModal();goTab('insurance')">🏥 <span>لیست بیمه</span><small>تأمین اجتماعی ماهانه</small></button>
-      <button class="menu-item" onclick="closeModal();goTab('chat')">💬 <span>چت و اشتراک ساعت</span><small>بین دستگاه‌های روی Wi-Fi</small></button>
-      <button class="menu-item" onclick="closeModal();openSettings()">⚙️ <span>تنظیمات</span><small>سازمان، نرخ پیش‌فرض، PIN</small></button>
-      <button class="menu-item" onclick="closeModal();checkUpdate(true)">🔄 <span>بررسی به‌روزرسانی</span><small>نسخهٔ نصب‌شده و جدید</small></button>
-      <button class="menu-item" onclick="closeModal();backupNow()">💾 <span>بکاپگیری</span><small>ذخیرهٔ پشتیبان داده‌ها</small></button>
+      <button class="menu-item" onclick="closeModal();goTab('insurance')">🏥 <span>لیست بیمه تأمین اجتماعی</span><small>لیست ماهانه + چاپ، PDF و اکسل</small></button>
+      <button class="menu-item" onclick="closeModal();goTab('nesie')">📋 <span>نسیه، وام و مساعده</span><small>اقساط ماهانهٔ کارکنان</small></button>
+    </div>
+    <div class="grp-title">🛠 ابزار</div>
+    <div class="menu-list">
+      <button class="menu-item" onclick="closeModal();goTab('chat')">💬 <span>چت و اشتراک ساعت‌ها</span><small>بین دستگاه‌های روی Wi-Fi مشترک</small></button>
+      <button class="menu-item" onclick="closeModal();backupNow()">💾 <span>بکاپگیری</span><small>ذخیرهٔ پشتیبان روی گوشی</small></button>
+      <button class="menu-item" onclick="closeModal();pickBackup()">♻️ <span>بازیابی بکاپ</span><small>برگرداندن داده از فایل پشتیبان</small></button>
+    </div>
+    <div class="grp-title">ℹ برنامه</div>
+    <div class="menu-list">
+      <button class="menu-item" onclick="closeModal();openSettings()">⚙️ <span>تنظیمات</span><small>سازمان، نرخ پیش‌فرض، کد قفل</small></button>
+      <button class="menu-item" onclick="closeModal();checkUpdate(true)">🔄 <span>بررسی به‌روزرسانی</span><small>نسخهٔ فعلی و نسخهٔ جدید</small></button>
     </div>`);
 }
 

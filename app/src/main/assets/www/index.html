@@ -387,6 +387,12 @@
   .fv-insline{font-size:.66rem;color:var(--mut);text-align:center;padding:.4rem 0 0;border-top:1px dashed var(--line);margin-top:.5rem}
   .ins-table th,.ins-table td{padding:.45rem .3rem}
   .ins-table tfoot th{border-top:2px solid var(--line)}
+  /* --- v3.1: بنر آپدیت --- */
+  .upd-banner{display:block;width:100%;text-align:start;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:#fff;
+    border:0;border-radius:14px;padding:.85rem 1rem;font-family:inherit;font-size:.82rem;font-weight:800;cursor:pointer;
+    box-shadow:0 4px 14px rgba(99,102,241,.35);margin-bottom:.8rem;animation:updPulse 2.4s ease-in-out infinite}
+  .upd-banner:active{transform:scale(.98)}
+  @keyframes updPulse{0%,100%{box-shadow:0 4px 14px rgba(99,102,241,.35)}50%{box-shadow:0 4px 22px rgba(99,102,241,.6)}}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}

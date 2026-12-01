@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -79,6 +79,7 @@ function blank() {
     personnel: [], hours: {}, punches: {}, bonuses: {}, invoices: [], exclusions: {},
     loans: [],            // v2.1: وام و مساعده
     paidSlips: {},        // v2.7: فیش‌های پرداخت‌شده {mk: {pid: {date, by}}}
+    updateAvail: null,    // v3.1: آپدیت در دسترس {ver, url, notes}
     taxExempt: 0, taxCap1: 0, taxRate1: 0, taxRate2: 0, insWorker: 0, insEmployer: 0, insUnemp: 0,
     extraLines: {},       // v2.1: ردیف‌های دستی فیش {mk: {pid: [{id,label,amount,dir}]}}
     theme: 'light' };
@@ -305,7 +306,12 @@ function renderDash(v) {
   const t = todayStr();
   const hr = new Date().getHours();
   const greet = hr < 12 ? 'صبح بخیر' : hr < 18 ? 'ظهر بخیر' : 'شب بخیر';
+  const updB = (state.updateAvail && cmpVer(state.updateAvail.ver, APP_VERSION) > 0) ? `
+  <button class="upd-banner" onclick="installUpdateBanner()">
+    🔄 نسخهٔ جدید ${esc(state.updateAvail.ver)} آماده است — لمس کن تا دانلود و نصب شود
+  </button>` : '';
   const hero = `
+  ${updB}
   <div class="dash-hero">
     <div class="hi">${greet} — ${t} · ${jWeekday(t)}</div>
     <h2>${esc(state.org)}</h2>
@@ -354,6 +360,13 @@ function renderDash(v) {
   ${activeStaff().length === 0 ? `<div class="card"><div class="empty">هنوز پرسنلی ثبت نشده است.<br>از تب «پرسنل» اضافه کن یا مستقیم فایل اکسل ساعت‌ها را وارد کن — پرسنل خودکار ساخته می‌شوند.</div></div>` : ''}`;
 }
 
+function installUpdateBanner() {
+  const u = state.updateAvail;
+  if (!u) return;
+  if (window.Aramis && Aramis.startUpdate) { Aramis.startUpdate(u.url, u.ver); return; }
+  if (window.Aramis && Aramis.notifyUpdate) { Aramis.notifyUpdate(u.ver, u.url, 'به‌روزرسانی — نسخهٔ ' + u.ver, u.notes || 'با لمس، دانلود و نصب خودکار انجام می‌شود.'); return; }
+  openSheet(`<h3>🔄 نسخهٔ ${esc(u.ver)}</h3><div class="mt"><a href="${u.url}" style="color:var(--acc2);word-break:break-all">${u.url}</a></div>`);
+}
 function goTab(t) {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   curTab = t; render();
@@ -429,7 +442,12 @@ function editStaff(id) {
     </div>
     <div class="frow">
       <div><label class="fl">تعداد فرزند (حق اولاد) ${H('۳٪ حقوق پایه به‌ازای هر فرزند، حداکثر ۲ فرزند — فقط در حالت قانون کار')}</label><input id="eChildren" inputmode="numeric" value="${faDig(String(p.children || 0))}"></div>
-      <div><label class="fl">عیدی ماهانه (تومان) ${H('مثلاً ۲ روز حداقل دستمزد — در فیش قانون کار جدا نشان داده می‌شود')}</label><input id="eEid" inputmode="numeric" value="${faDig(String(p.eidtiMah || 0))}"></div>
+      <div><label class="fl">عیدی ماهانه (تومان) ${H('مادهٔ ۷۹ قانون کار: ۲ روز آخرین دستمزد در ماه')}</label><input id="eEid" inputmode="numeric" value="${faDig(String(p.eidtiMah || 0))}"></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">سابقهٔ کار (سال) ${H('برای نمایش در فیش')}</label><input id="eServ" inputmode="numeric" value="${faDig(String(p.serviceYears || 0))}"></div>
+      <div><label class="fl">ذخیرهٔ سنوات ${H('پایان هر سال سرویس = یک ماه حقوق (مادهٔ ۲۴). فعال کن تا ماهانه = حقوق ÷ ۱۲ در فیش بیاید — مشمول بیمه است')}</label>
+        <select id="eSev"><option value="no" ${!p.paySeverance ? 'selected' : ''}>خیر</option><option value="yes" ${p.paySeverance ? 'selected' : ''}>بله — ماهانه در فیش</option></select></div>
     </div>
     <div class="frow">
       <div><label class="fl">حقوق پایه (تومان)</label><input id="eBase" inputmode="numeric" value="${faDig(String(p.baseSalary || 0))}"></div>
@@ -470,6 +488,8 @@ function saveStaff(id) {
   p.payMode = document.getElementById('eMode').value;
   p.baseSalary = num(document.getElementById('eBase2') ? document.getElementById('eBase2').value : document.getElementById('eBase').value);
   p.children = num(document.getElementById('eChildren').value);
+  p.serviceYears = num(document.getElementById('eServ').value);
+  p.paySeverance = document.getElementById('eSev').value === 'yes';
   p.eidtiMah = num(document.getElementById('eEid').value);
   p.housingAid = num(document.getElementById('eHouse').value);
   p.foodAid = num(document.getElementById('eFood').value);
@@ -1940,10 +1960,23 @@ async function checkUpdate(manual) {
     if (cmpVer(ver, APP_VERSION) > 0) {
       const asset = { browser_download_url: j.url };
       // --- v2.2: نوتیف سیستم با دکمه تأیید → دانلود و نصب خودکار ---
-      if (asset && window.Aramis && Aramis.notifyUpdate) {
-        Aramis.notifyUpdate(ver, asset.browser_download_url, 'به‌روزرسانی جدید — نسخهٔ ' + ver,
-          esc(String(j.notes || '')).slice(0, 300) || 'با تأیید، دانلود و نصب خودکار انجام می‌شود.');
-        toast('نسخهٔ جدید ' + ver + ' پیدا شد — نوتیف را تأیید کن تا خودکار نصب شود');
+      if (asset && asset.browser_download_url) {
+        // ذخیرهٔ وضعیت آپدیت در دسترس — بنر درون‌برنامه‌ای تا زمان نصب باقی می‌ماند
+        try {
+          state.updateAvail = { ver, url: asset.browser_download_url, notes: String(j.notes || ''), seen: todayStr() };
+          save();
+        } catch (e) {}
+        if (window.Aramis && Aramis.notifyUpdate) {
+          Aramis.notifyUpdate(ver, asset.browser_download_url, 'به‌روزرسانی جدید — نسخهٔ ' + ver,
+            esc(String(j.notes || '')).slice(0, 300) || 'با لمس، دانلود و نصب خودکار انجام می‌شود.');
+          toast('🔄 نسخهٔ جدید ' + ver + ' منتشر شده — از بنر بالای داشبورد یا نوتیف نصب کن');
+        } else {
+          openSheet(`
+            <h3>🔄 به‌روزرسانی ${esc(ver)}</h3>
+            <div class="muted" style="white-space:pre-wrap">${esc(String(j.notes || 'نسخهٔ جدید منتشر شده.'))}</div>
+            <div class="mt"><a href="${asset.browser_download_url}" style="color:var(--acc2);word-break:break-all">دانلود نسخهٔ جدید</a></div>
+            <div class="mt"><button class="btn block" onclick="closeModal()">بستن</button></div>`);
+        }
         return;
       }
       if (asset && window.Aramis && Aramis.downloadAndInstall) {
@@ -2006,7 +2039,20 @@ window.addEventListener('load', () => {
   const ver = (window.Aramis && Aramis.getVersion) ? Aramis.getVersion() : null;
   const vStr = ver ? ver.split('|')[0] : APP_VERSION;
   document.getElementById('vLabel').textContent = 'v' + vStr;
+  // اگر آپدیت نصب شده بود (نسخهٔ پل = نسخهٔ بنر)، بنر پاک شود
+  try {
+    if (state.updateAvail && cmpVer(vStr, state.updateAvail.ver) >= 0) { delete state.updateAvail; save(); }
+  } catch (e) {}
   render();
   setTimeout(() => checkUpdate(false), 6000);
+  setInterval(() => checkUpdate(false), 4 * 60 * 60 * 1000);
+  // اگر قبلاً آپدیت پیدا شده و هنوز نصب نشده، دوباره نوتیف بده
+  setTimeout(() => {
+    try {
+      const u = state.updateAvail;
+      if (u && cmpVer(u.ver, APP_VERSION) > 0 && window.Aramis && Aramis.notifyUpdate)
+        Aramis.notifyUpdate(u.ver, u.url, 'یادآوری به‌روزرسانی — نسخهٔ ' + u.ver, u.notes || 'دانلود و نصب خودکار');
+    } catch (e) {}
+  }, 15000);
 });
 if (typeof window !== 'undefined' && !window.Aramis) window.__inBrowser = true;
