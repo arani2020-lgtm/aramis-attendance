@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '2.9.0';
+const APP_VERSION = '3.0.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -79,6 +79,7 @@ function blank() {
     personnel: [], hours: {}, punches: {}, bonuses: {}, invoices: [], exclusions: {},
     loans: [],            // v2.1: وام و مساعده
     paidSlips: {},        // v2.7: فیش‌های پرداخت‌شده {mk: {pid: {date, by}}}
+    taxExempt: 0, taxCap1: 0, taxRate1: 0, taxRate2: 0, insWorker: 0, insEmployer: 0, insUnemp: 0,
     extraLines: {},       // v2.1: ردیف‌های دستی فیش {mk: {pid: [{id,label,amount,dir}]}}
     theme: 'light' };
 }
@@ -417,9 +418,18 @@ function editStaff(id) {
       <div><label class="fl">کد پرسنلی</label><input id="eCode" value="${esc(p.code)}"></div>
       <div><label class="fl">کد ملی</label><input id="eNid" value="${esc(p.nationalId || '')}" inputmode="numeric"></div>
     </div>
-    <div class="fsec">💰 نرخ و حقوق</div>
+    <div class="fsec">💰 نرخ و نوع محاسبه</div>
     <div class="frow">
-      <div><label class="fl">نرخ ساعتی (تومان)</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric"></div>
+      <div><label class="fl">نوع محاسبه ${H('ساعتی = ساعت کارکرد × نرخ ساعتی. قانون کار = روزمزد + اضافه‌کاری ۴۰٪ + بیمه و مالیات و لیست بیمه')}</label>
+        <select id="eMode"><option value="hourly" ${p.payMode !== 'legal' ? 'selected' : ''}>⏱ ساعتی</option><option value="legal" ${p.payMode === 'legal' ? 'selected' : ''}>⚖ قانون کار</option></select></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">نرخ ساعتی (تومان) — برای حالت ساعتی</label><input id="eRate" value="${faDig(String(p.rate))}" inputmode="numeric"></div>
+      <div><label class="fl">حقوق ماهانه پایه — برای قانون کار</label><input id="eBase2" inputmode="numeric" value="${faDig(String(p.baseSalary || 0))}"></div>
+    </div>
+    <div class="frow">
+      <div><label class="fl">تعداد فرزند (حق اولاد) ${H('۳٪ حقوق پایه به‌ازای هر فرزند، حداکثر ۲ فرزند — فقط در حالت قانون کار')}</label><input id="eChildren" inputmode="numeric" value="${faDig(String(p.children || 0))}"></div>
+      <div><label class="fl">عیدی ماهانه (تومان) ${H('مثلاً ۲ روز حداقل دستمزد — در فیش قانون کار جدا نشان داده می‌شود')}</label><input id="eEid" inputmode="numeric" value="${faDig(String(p.eidtiMah || 0))}"></div>
     </div>
     <div class="frow">
       <div><label class="fl">حقوق پایه (تومان)</label><input id="eBase" inputmode="numeric" value="${faDig(String(p.baseSalary || 0))}"></div>
@@ -457,7 +467,10 @@ function saveStaff(id) {
   p.nationalId = faDig(document.getElementById('eNid').value.trim());
   p.accountNo = faDig(document.getElementById('eAcc').value.trim());
   p.accountBank = document.getElementById('eBank').value.trim();
-  p.baseSalary = num(document.getElementById('eBase').value);
+  p.payMode = document.getElementById('eMode').value;
+  p.baseSalary = num(document.getElementById('eBase2') ? document.getElementById('eBase2').value : document.getElementById('eBase').value);
+  p.children = num(document.getElementById('eChildren').value);
+  p.eidtiMah = num(document.getElementById('eEid').value);
   p.housingAid = num(document.getElementById('eHouse').value);
   p.foodAid = num(document.getElementById('eFood').value);
   p.childAid = num(document.getElementById('eChild').value);
@@ -1586,7 +1599,7 @@ function qrInContainer(container, text) {
 }
 
 /* فیش رسمی زیبا با QR */
-function payslipVoucherHtml(mk, pid) {
+function payslipHourlyHtml(mk, pid) {
   const p = personById(pid); if (!p) return '';
   const r = payrollRows(mk).find(x => x.p.id === pid) || { h: 0, x: 0, base: 0, ex: 0, bo: 0, ne: 0, net: 0 };
   const bonusList = (state.bonuses[mk] || []).filter(b => b.pid === pid);
@@ -1723,7 +1736,7 @@ function renderSlipSheet() {
   openSheet(`
     <h3>فیش ${esc(p.name)} — ${mkTitle(mk)}</h3>
     ${extraLinesManagerHtml(mk, slipPerson)}
-    <div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipVoucherHtml(mk, slipPerson)}</div>
+    <div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipHourlyHtml(mk, slipPerson)}</div>
     <div class="mt row">
       <button class="btn block" onclick="pdfSlip('${slipPerson}',true)">📤 PDF</button>
       <button class="btn sec block" onclick="printSlip('${slipPerson}')">🖨 چاپ</button>
@@ -1734,24 +1747,24 @@ function renderSlipSheet() {
   renderQrs(document.getElementById('sheet'));
 }
 function slipHtmlWithManager(mk, pid) {
-  return `${extraLinesManagerHtml(mk, pid)}<div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipVoucherHtml(mk, pid)}</div>`;
+  return `${extraLinesManagerHtml(mk, pid)}<div class="scroll mt" style="max-height:50vh;overflow:auto">${payslipHourlyHtml(mk, pid)}</div>`;
 }
 function pdfSlip(pid, share) {
   const mk = slipTargetMonth();
   const p = personById(pid);
   const name = `fish-${mk}-${String((p && (p.code || p.name)) || 'x').replace(/[^\w\u0600-\u06FF-]/g, '_')}.pdf`;
-  setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
+  setPrintArea(payslipHourlyHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
   renderQrs(document.getElementById('printArea'));
   makePdfAndShare(name, share);
 }
 function printSlip(pid) {
   const mk = slipTargetMonth();
-  setPrintArea(payslipVoucherHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
+  setPrintArea(payslipHourlyHtml(mk, pid) + payslipDaysTableHtml(mk, pid));
   renderQrs(document.getElementById('printArea'));
   doPrint();
 }
 function allSlipsHtml(mk) {
-  return activeStaff().map(p => payslipVoucherHtml(mk, p.id) + '<div style="page-break-after:always;height:10px"></div>').join('');
+  return activeStaff().map(p => payslipHourlyHtml(mk, p.id) + '<div style="page-break-after:always;height:10px"></div>').join('');
 }
 function printAllSlips() { setPrintArea(allSlipsHtml(slipTargetMonth())); renderQrs(document.getElementById('printArea')); doPrint(); }
 function pdfAllSlips(share) {

@@ -366,6 +366,27 @@
   table.cardex th{font-size:.72rem}
   .delbtn{border:0;background:none;color:var(--mut);cursor:pointer;font-size:.85rem;padding:.15rem;border-radius:8px}
   .delbtn:active{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+  /* --- v3.0: استاندارد حقوق و دستمزد --- */
+  .seg{display:flex;gap:.3rem;background:var(--inbg);border:1px solid var(--line);border-radius:12px;padding:.25rem}
+  .seg button{flex:1;border:0;background:none;color:var(--mut);font-family:inherit;font-size:.78rem;font-weight:700;
+    padding:.5rem .4rem;border-radius:9px;cursor:pointer;transition:.15s}
+  .seg button.on{background:var(--card);color:var(--acc2);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  .helpic{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;
+    background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc2);font-size:.6rem;font-style:normal;
+    cursor:pointer;vertical-align:middle;margin-inline-start:.25rem;flex-shrink:0}
+  .helpic:active{background:var(--acc);color:#fff}
+  .mode-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.22rem .55rem;font-size:.62rem;font-weight:700;cursor:pointer;flex-shrink:0}
+  .mode-badge.hr{background:color-mix(in srgb,var(--acc) 12%,transparent);color:var(--acc2);border:1px solid color-mix(in srgb,var(--acc) 30%,transparent)}
+  .mode-badge.lg{background:color-mix(in srgb,#0EA5E9 12%,transparent);color:#0EA5E9;border:1px solid color-mix(in srgb,#0EA5E9 30%,transparent)}
+  .menu-list{display:flex;flex-direction:column;gap:.4rem;margin-top:.5rem}
+  .menu-item{display:flex;align-items:center;gap:.7rem;background:var(--card2);border:1px solid var(--line);
+    border-radius:14px;padding:.8rem .9rem;font-family:inherit;font-size:.85rem;color:var(--txt);cursor:pointer;text-align:start}
+  .menu-item:active{background:color-mix(in srgb,var(--acc) 10%,var(--card2))}
+  .menu-item span{flex:1;font-weight:700}
+  .menu-item small{display:block;color:var(--mut);font-size:.68rem;font-weight:400;margin-top:.1rem}
+  .fv-insline{font-size:.66rem;color:var(--mut);text-align:center;padding:.4rem 0 0;border-top:1px dashed var(--line);margin-top:.5rem}
+  .ins-table th,.ins-table td{padding:.45rem .3rem}
+  .ins-table tfoot th{border-top:2px solid var(--line)}
   @media (min-width:640px){ main{max-width:640px; margin-inline:auto} }
   @media print{
     body{background:#fff !important; color:#000 !important}
@@ -393,7 +414,7 @@
   <button data-t="dash" class="on"><span class="ic">📊</span>داشبورد</button>
   <button data-t="staff"><span class="ic">👥</span>پرسنل</button>
   <button data-t="hours"><span class="ic">🕒</span>ساعت‌ها</button>
-  <button data-t="nesie"><span class="ic">📋</span>نسیه</button>
+  <button data-t="more" onclick="openMoreMenu();return false"><span class="ic">⋯</span>بیشتر</button>
   <button data-t="payroll"><span class="ic">💰</span>حقوق</button>
   <button data-t="payslips"><span class="ic">🧾</span>فیش</button>
   <button data-t="chat"><span class="ic">💬</span>چت</button>
@@ -404,6 +425,7 @@
 <script src="qrcode.min.js"></script>
 <script src="features.js"></script>
 <script src="chat.js"></script>
+<script src="legal.js"></script>
 
 <script>
 /* --- تم: پیش‌فرض روشن، ذخیره در localStorage --- */
