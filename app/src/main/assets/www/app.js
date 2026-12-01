@@ -1,7 +1,7 @@
 'use strict';
 /* برنامه حضور غیاب — طراح: عباس صدیق */
 const REPO = 'arani2020-lgtm/aramis-attendance';
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const LS_KEY = 'aramis_state_v1';
 const JMONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const JWEEK = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
@@ -341,6 +341,7 @@ function renderDash(v) {
     </div>
   </div>
   ${alerts}
+  ${(typeof remindCardHtml === 'function') ? remindCardHtml() : ''}
   <div class="card">
     <h3>اقدامات سریع</h3>
     <div class="row">

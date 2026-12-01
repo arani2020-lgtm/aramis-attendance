@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
             val ch = NotificationChannel("update", "به‌روزرسانی", NotificationManager.IMPORTANCE_HIGH)
             ch.description = "اعلان نسخه‌های جدید برنامه حضور غیاب"
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            val ch2 = NotificationChannel("reminders", "یادآورها", NotificationManager.IMPORTANCE_DEFAULT)
+            ch2.description = "یادآور حقوق، اقساط، چک و بدهی‌ها"
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch2)
         }
         // اجازه نوتیف (اندروید ۱۳+)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -245,6 +248,27 @@ class MainActivity : AppCompatActivity() {
 
 
     // ================= به‌روزرسانی: نوتیف + دانلود/نصب خودکار =================
+    private var remindSeq = 100
+    private fun showRemindNotify(title: String, body: String) {
+        try {
+            val openIntent = PendingIntent.getActivity(this, remindSeq,
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val b = Notification.Builder(this, "reminders")
+                .setSmallIcon(R.drawable.ic_update_notify)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(openIntent)
+            getSystemService(NotificationManager::class.java).notify(remindSeq++, b)
+        } catch (e: Exception) {
+            Toast.makeText(this, "$title — $body", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showUpdateNotify(ver: String, url: String, title: String, body: String) {
         val nm = getSystemService(NotificationManager::class.java)
         // دکمه تأیید: مستقیم دانلود و نصب خودکار
@@ -369,6 +393,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun notifyUpdate(ver: String, url: String, title: String, body: String) {
             runOnUiThread { showUpdateNotify(ver, url, title, body) }
+        }
+
+        @JavascriptInterface
+        fun notifyGeneric(title: String, body: String) {
+            runOnUiThread { showRemindNotify(title, body) }
         }
 
         @JavascriptInterface

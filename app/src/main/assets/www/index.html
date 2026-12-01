@@ -387,6 +387,13 @@
   .fv-insline{font-size:.66rem;color:var(--mut);text-align:center;padding:.4rem 0 0;border-top:1px dashed var(--line);margin-top:.5rem}
   .ins-table th,.ins-table td{padding:.45rem .3rem}
   .ins-table tfoot th{border-top:2px solid var(--line)}
+  /* --- v3.2: یادآورها --- */
+  .rem-card{border-color:rgba(14,165,233,.35)}
+  .rem-over{color:#EF4444;font-weight:800}
+  .rem-done{opacity:.5}
+  .rem-item{align-items:flex-start;flex-direction:column;gap:.3rem}
+  .rem-item>span:last-child{flex-direction:row;align-self:stretch;justify-content:space-between}
+  .rem-form input,.rem-form select{margin-bottom:.5rem}
   /* --- v3.1: بنر آپدیت --- */
   .upd-banner{display:block;width:100%;text-align:start;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:#fff;
     border:0;border-radius:14px;padding:.85rem 1rem;font-family:inherit;font-size:.82rem;font-weight:800;cursor:pointer;
@@ -424,6 +431,7 @@
   <button data-t="payroll"><span class="ic">💰</span>حقوق</button>
   <button data-t="payslips"><span class="ic">🧾</span>فیش</button>
   <button data-t="chat"><span class="ic">💬</span>چت</button>
+  <button data-t="remind"><span class="ic">🔔</span>یادآور</button>
 </nav>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="fileInput" accept=".xls,.xlsx,.json,*/*" style="display:none">
@@ -432,6 +440,7 @@
 <script src="features.js"></script>
 <script src="chat.js"></script>
 <script src="legal.js"></script>
+<script src="reminders.js"></script>
 
 <script>
 /* --- تم: پیش‌فرض روشن، ذخیره در localStorage --- */

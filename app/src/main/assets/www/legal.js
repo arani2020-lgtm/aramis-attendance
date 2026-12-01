@@ -364,6 +364,7 @@ function openMoreMenu() {
     <div class="menu-list">
       <button class="menu-item" onclick="closeModal();goTab('insurance')">🏥 <span>لیست بیمه تأمین اجتماعی</span><small>لیست ماهانه + چاپ، PDF و اکسل</small></button>
       <button class="menu-item" onclick="closeModal();goTab('nesie')">📋 <span>نسیه، وام و مساعده</span><small>اقساط ماهانهٔ کارکنان</small></button>
+      <button class="menu-item" onclick="closeModal();goTab('remind')">🔔 <span>یادآورها و هشدارها</span><small>چک، قسط، حقوق و یادآورهای دستی</small></button>
     </div>
     <div class="grp-title">🛠 ابزار</div>
     <div class="menu-list">
@@ -385,6 +386,7 @@ const _renderMapPatch = null;
   render = function () {
     const v = document.getElementById('view');
     ({ dash: renderDash, staff: renderStaff, hours: renderHours, nesie: renderNesie, payroll: renderPayroll,
-       payslips: renderPayslips, chat: renderChat, insurance: renderInsurance }[curTab] || renderDash)(v);
+       payslips: renderPayslips, chat: renderChat, insurance: renderInsurance,
+       remind: renderReminders }[curTab] || renderDash)(v);
   };
 })();
